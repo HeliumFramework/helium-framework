@@ -1,0 +1,284 @@
+# Fluxo SDLC Completo com Skills Agênticas Declarativas (ADR-007 — Fase 0 a Fase 4)
+#
+# Orquestrador determinístico em Rust (100% agnóstico, 0 skills no motor):
+# cada skill é resolvida exclusivamente de arquivos declarativos em disco
+# (`skill_paths`, `.helium/skills/`, `.agents/skills/` ou `HELIUM_SKILLS_DIR`)
+# e injetada explicitamente apenas no step ou sensor correspondente, com
+# Context Reset entre fases e sensores isolados (nunca herdam skills do stage).
+#
+# Fases:
+#   0. intent-capture -> micro-entrevista (intent.md + questions.json) -> human_gate (helium ui)
+#   1. discovery      -> repo-snapshot + discovery-analyst -> human_gate
+#   2. tech-spec      -> tech-spec-architect + spec-critic (isolado) -> human_gate
+#   3. implementation -> loop (pragmatic-implementer -> lint + testes) + immutable_paths
+#   4. code-review    -> git-diff + independent-code-reviewer (isolado) -> human_gate
+
+apiVersion: helium.dev/v1alpha1
+kind: Workflow
+metadata:
+  name: sdlc-skills-full
+  description: Fluxo SDLC ponta a ponta com Fase 0 (intent-capture) e skills agênticas declarativas por fase/papel.
+
+# Diretórios explícitos de skills (projetos que já executaram `helium skills export --all`
+# para `.agents/skills/` podem omitir este bloco).
+skill_paths:
+  - "skills"
+
+inputs:
+  feature_brief:
+    type: string
+    required: true
+    description: Descrição inicial da demanda humana (pode ser curta; a Fase 0 refina a intenção).
+  lint_cmd:
+    type: string
+    default: "echo lint-ok"
+    description: Comando determinístico de lint/formatação do projeto alvo.
+  test_cmd:
+    type: string
+    default: "echo tests-ok"
+    description: Comando determinístico da suíte de testes do projeto alvo.
+  protected_glob:
+    type: string
+    default: "AGENTS.md"
+    description: Padrão glob de caminhos imutáveis durante a implementação.
+
+defaults:
+  sandbox:
+    provider: local-process
+    timeout: 10m
+  context_policy:
+    reset_between_stages: true
+
+stages:
+  # ---------------------------------------------------------------------------
+  # 0. INTENT CAPTURE (Fase 0 — Entrevista de Intenção Humana)
+  # ---------------------------------------------------------------------------
+  - id: intent-capture
+    name: Captura de Intenção (Fase 0)
+    guides:
+      - path: "AGENTS.md"
+        optional: true
+      - path: ".helium/context/architecture.md"
+        optional: true
+    steps:
+      - id: capture-intent
+        kind: agent
+        profile: analyst-default
+        skills: [intent-capture]
+        prompt: |
+          Conduza a captura de intenção para a demanda "{{ inputs.feature_brief }}".
+          Siga o contrato da skill `intent-capture` produzindo `intent_doc` e `intent_questions`.
+        outputs:
+          - name: intent_doc
+            path: "artifacts/intent/intent.md"
+          - name: intent_questions
+            path: "artifacts/intent/questions.json"
+        budget:
+          max_turns: 10
+          timeout: 4m
+
+    sensors:
+      - id: check-intent-artifacts
+        kind: command
+        run: "helium check exists artifacts/intent/intent.md artifacts/intent/questions.json"
+      - id: check-intent-questions-json
+        kind: command
+        run: "helium check json artifacts/intent/questions.json"
+
+    human_gate:
+      enabled: true
+      summary: "Revisar intenção capturada (intent.md) e responder eventuais perguntas (questions.json) antes do Discovery técnico."
+      review_artifacts:
+        - "artifacts/intent/intent.md"
+        - "artifacts/intent/questions.json"
+      on_reject: rerun_stage
+
+  # ---------------------------------------------------------------------------
+  # 1. DISCOVERY
+  # ---------------------------------------------------------------------------
+  - id: discovery
+    name: Discovery Técnico do Repositório
+    guides:
+      - path: "artifacts/intent/intent.md"
+      - path: "AGENTS.md"
+        optional: true
+      - path: ".helium/context/architecture.md"
+        optional: true
+    steps:
+      - id: collect-repo-snapshot
+        kind: command
+        run: "helium check repo-snapshot --out artifacts/discovery/repo-snapshot.txt"
+        outputs:
+          - name: repo_snapshot
+            path: "artifacts/discovery/repo-snapshot.txt"
+
+      - id: draft-discovery
+        kind: agent
+        profile: analyst-default
+        skills: [discovery-analyst]
+        prompt: |
+          Mapeie tecnicamente o repositório para atender à intenção aprovada em `artifacts/intent/intent.md`
+          (brief original: "{{ inputs.feature_brief }}").
+        inputs:
+          - "artifacts/discovery/repo-snapshot.txt"
+        outputs:
+          - name: discovery_doc
+            path: "artifacts/discovery/discovery.md"
+          - name: open_questions
+            path: "artifacts/discovery/open-questions.json"
+        budget:
+          max_turns: 15
+          timeout: 5m
+
+    sensors:
+      - id: check-discovery-exists
+        kind: command
+        run: "helium check exists artifacts/discovery/discovery.md artifacts/discovery/open-questions.json"
+      - id: check-open-questions-json
+        kind: command
+        run: "helium check json artifacts/discovery/open-questions.json"
+
+    human_gate:
+      enabled: true
+      summary: "Revisar arquivos afetados, riscos técnicos e plano macro antes da Tech Spec."
+      review_artifacts:
+        - "artifacts/discovery/discovery.md"
+        - "artifacts/discovery/open-questions.json"
+      on_reject: rerun_stage
+
+  # ---------------------------------------------------------------------------
+  # 2. TECH SPEC
+  # ---------------------------------------------------------------------------
+  - id: tech-spec
+    name: Especificação Técnica (Tech Spec)
+    guides:
+      - path: "artifacts/intent/intent.md"
+      - path: "artifacts/discovery/discovery.md"
+      - path: "reviews/discovery/decision.json"
+    steps:
+      - id: author-tech-spec
+        kind: agent
+        profile: architect-default
+        skills: [tech-spec-architect]
+        prompt: |
+          Redija a Tech Spec e os critérios de aceite para "{{ inputs.feature_brief }}"
+          com base na intenção e no discovery aprovados.
+        outputs:
+          - name: tech_spec
+            path: "artifacts/tech-spec/tech-spec.md"
+          - name: acceptance_criteria
+            path: "artifacts/tech-spec/acceptance-criteria.json"
+        budget:
+          max_turns: 20
+          timeout: 8m
+
+    sensors:
+      - id: check-spec-json
+        kind: command
+        run: "helium check json artifacts/tech-spec/acceptance-criteria.json"
+      - id: spec-critic
+        kind: agent
+        profile: evaluator-strict
+        skills: [spec-critic]
+        prompt: |
+          Audite criticamente a Tech Spec e os critérios de aceite de forma independente e read-only.
+        inputs:
+          - "artifacts/tech-spec/tech-spec.md"
+          - "artifacts/tech-spec/acceptance-criteria.json"
+        outputs:
+          - name: spec_audit
+            path: "artifacts/tech-spec/spec-audit.json"
+        budget:
+          max_turns: 8
+          timeout: 4m
+
+    human_gate:
+      enabled: true
+      summary: "Aprovar desenho técnico, critérios de aceite e parecer independente antes de implementar."
+      review_artifacts:
+        - "artifacts/tech-spec/tech-spec.md"
+        - "artifacts/tech-spec/acceptance-criteria.json"
+        - "artifacts/tech-spec/spec-audit.json"
+      on_reject: rerun_stage
+
+  # ---------------------------------------------------------------------------
+  # 3. IMPLEMENTATION
+  # ---------------------------------------------------------------------------
+  - id: implementation
+    name: Implementação Guiada por Sensores
+    guides:
+      - path: "artifacts/tech-spec/tech-spec.md"
+      - path: "artifacts/tech-spec/acceptance-criteria.json"
+    immutable_paths:
+      - "{{ inputs.protected_glob }}"
+    loop:
+      max_iterations: 4
+      until: all_sensors_pass
+      steps:
+        - id: implement-changes
+          kind: agent
+          profile: coder-default
+          skills: [pragmatic-implementer]
+          prompt: |
+            Implemente a Tech Spec aprovada para "{{ inputs.feature_brief }}" respeitando `immutable_paths`.
+          outputs:
+            - name: impl_notes
+              path: "artifacts/implementation/notes.md"
+          budget:
+            max_turns: 40
+            timeout: 15m
+
+      sensors:
+        - id: lint-check
+          kind: command
+          run: "{{ inputs.lint_cmd }}"
+        - id: test-suite
+          kind: command
+          run: "{{ inputs.test_cmd }}"
+
+    human_gate:
+      enabled: false
+
+  # ---------------------------------------------------------------------------
+  # 4. CODE REVIEW
+  # ---------------------------------------------------------------------------
+  - id: code-review
+    name: Code Review Independente
+    guides:
+      - path: "artifacts/intent/intent.md"
+      - path: "artifacts/tech-spec/tech-spec.md"
+      - path: "artifacts/tech-spec/acceptance-criteria.json"
+    steps:
+      - id: collect-git-diff
+        kind: command
+        run: "helium check git-diff --out artifacts/code-review/changes.patch"
+        outputs:
+          - name: git_diff
+            path: "artifacts/code-review/changes.patch"
+
+    sensors:
+      - id: independent-code-review
+        kind: agent
+        profile: evaluator-strict
+        skills: [independent-code-reviewer]
+        prompt: |
+          Revise o diff em `artifacts/code-review/changes.patch` contra os critérios de aceite
+          e a intenção aprovada.
+        inputs:
+          - "artifacts/code-review/changes.patch"
+          - "artifacts/implementation/notes.md"
+        outputs:
+          - name: review_findings
+            path: "artifacts/code-review/review-findings.md"
+        budget:
+          max_turns: 10
+          timeout: 5m
+
+    human_gate:
+      enabled: true
+      summary: "Revisão final humana do diff e parecer independente antes de concluir."
+      review_artifacts:
+        - "artifacts/code-review/changes.patch"
+        - "artifacts/code-review/review-findings.md"
+      on_reject:
+        goto_stage: implementation
