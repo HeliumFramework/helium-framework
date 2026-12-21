@@ -39,6 +39,9 @@ pub struct Workflow {
     pub profiles: BTreeMap<String, AgentProfileSpec>,
     #[serde(default)]
     pub mcp_servers: BTreeMap<String, McpServerSpec>,
+    /// Optional explicit directories where agentic skills (`<name>/SKILL.md`) are discovered.
+    #[serde(default)]
+    pub skill_paths: Vec<String>,
     pub stages: Vec<StageSpec>,
 }
 
@@ -296,6 +299,8 @@ pub struct StageSpec {
     #[serde(default)]
     pub guides: Vec<GuideSpec>,
     #[serde(default)]
+    pub skills: Vec<String>,
+    #[serde(default)]
     pub immutable_paths: Vec<String>,
     #[serde(default)]
     pub steps: Vec<StepSpec>,
@@ -426,6 +431,8 @@ pub struct StepSpec {
     pub secret_env: Vec<String>,
     #[serde(default)]
     pub profile: Option<String>,
+    #[serde(default)]
+    pub skills: Vec<String>,
     #[serde(default)]
     pub prompt: Option<String>,
     #[serde(default)]

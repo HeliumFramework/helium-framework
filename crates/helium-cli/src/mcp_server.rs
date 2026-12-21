@@ -1,5 +1,7 @@
 use anyhow::Result;
-use helium_core::{parse_workflow_file, validate_workflow, HumanDecisionKind};
+use helium_core::{
+    parse_workflow_file, validate_workflow, validate_workflow_skills_on_disk, HumanDecisionKind,
+};
 use helium_exec::{Engine, MCP_PROTOCOL_VERSION};
 use helium_store::RunStore;
 use serde_json::{json, Value};
@@ -234,19 +236,25 @@ fn dispatch_tool(name: &str, args: &Value, default_workdir: &Path) -> (String, b
                 }
             };
             match parse_workflow_file(&wf_path) {
-                Ok(wf) => match validate_workflow(&wf) {
-                    Ok(()) => (
-                        serde_json::to_string(&json!({
-                            "status": "pass",
-                            "summary": format!("Workflow '{}' ({} stage(s)) is valid", wf.metadata.name, wf.stages.len()),
-                            "workflow": wf.metadata.name,
-                            "stages": wf.stages.len(),
-                            "findings": []
-                        }))
-                        .unwrap_or_default(),
-                        false,
-                    ),
-                    Err(errs) => {
+                Ok(wf) => {
+                    let mut errs = match validate_workflow(&wf) {
+                        Ok(()) => Vec::new(),
+                        Err(e) => e,
+                    };
+                    errs.extend(validate_workflow_skills_on_disk(&wf, &workdir));
+                    if errs.is_empty() {
+                        (
+                            serde_json::to_string(&json!({
+                                "status": "pass",
+                                "summary": format!("Workflow '{}' ({} stage(s)) is valid", wf.metadata.name, wf.stages.len()),
+                                "workflow": wf.metadata.name,
+                                "stages": wf.stages.len(),
+                                "findings": []
+                            }))
+                            .unwrap_or_default(),
+                            false,
+                        )
+                    } else {
                         let findings: Vec<String> = errs.iter().map(ToString::to_string).collect();
                         (
                             serde_json::to_string(&json!({
@@ -258,7 +266,7 @@ fn dispatch_tool(name: &str, args: &Value, default_workdir: &Path) -> (String, b
                             true,
                         )
                     }
-                },
+                }
                 Err(err) => (format!("failed to parse workflow: {err}"), true),
             }
         }

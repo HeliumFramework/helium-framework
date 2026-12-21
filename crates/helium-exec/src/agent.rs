@@ -75,6 +75,14 @@ pub struct AgentFileInput {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AgentSkillInput {
+    pub name: String,
+    pub description: String,
+    pub source: String,
+    pub content: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AgentDeclaredOutput {
     pub name: String,
     pub path: String,
@@ -122,6 +130,8 @@ pub struct AgentRequest {
     pub artifacts_dir: String,
     #[serde(default)]
     pub guides: Vec<AgentFileInput>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skills: Vec<AgentSkillInput>,
     #[serde(default)]
     pub inputs: Vec<AgentFileInput>,
     #[serde(default)]
@@ -490,6 +500,16 @@ pub fn render_codex_prompt(request: &AgentRequest) -> String {
         );
     }
 
+    if !request.skills.is_empty() {
+        out.push_str("## Active Agent Skills\n\n");
+        for skill in &request.skills {
+            out.push_str(&format!(
+                "### Skill: `{}` (source: `{}`)\n\n{}\n\n",
+                skill.name, skill.source, skill.content
+            ));
+        }
+    }
+
     out.push_str("## Task\n\n");
     out.push_str(&request.prompt);
     out.push_str("\n\n");
@@ -701,5 +721,48 @@ mod tests {
             schema["properties"]["outputs"]["items"]["additionalProperties"],
             false
         );
+    }
+
+    #[test]
+    fn codex_prompt_renders_active_skills_section() {
+        let req = AgentRequest {
+            protocol_version: AGENT_PROTOCOL_VERSION.to_string(),
+            run_id: "run-1".to_string(),
+            stage_id: "intent".to_string(),
+            stage_name: "Intent Capture".to_string(),
+            stage_attempt: 1,
+            context_session_id: "run-1-intent-a1".to_string(),
+            context_reset: true,
+            loop_iteration: None,
+            max_iterations: None,
+            step_id: "capture-intent".to_string(),
+            role: AgentRole::Step,
+            profile: AgentProfileInfo::default(),
+            prompt: "Clarify user intent".to_string(),
+            working_dir: ".".to_string(),
+            run_dir: ".helium/runs/run-1".to_string(),
+            artifacts_dir: ".helium/runs/run-1/artifacts/intent".to_string(),
+            guides: Vec::new(),
+            skills: vec![AgentSkillInput {
+                name: "intent-capture".to_string(),
+                description: "Use when starting a feature.".to_string(),
+                source: "built-in".to_string(),
+                content: "# Intent Capture\nAsk at most 3 questions.".to_string(),
+            }],
+            inputs: Vec::new(),
+            declared_outputs: Vec::new(),
+            human_feedback: None,
+            prior_sensor_failures: Vec::new(),
+            budget: AgentRequestBudget {
+                max_turns: Some(5),
+                max_tokens: None,
+                timeout_ms: 30_000,
+            },
+        };
+
+        let rendered = render_codex_prompt(&req);
+        assert!(rendered.contains("## Active Agent Skills"));
+        assert!(rendered.contains("### Skill: `intent-capture` (source: `built-in`)"));
+        assert!(rendered.contains("Ask at most 3 questions."));
     }
 }

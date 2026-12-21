@@ -8,8 +8,8 @@ O Helium não se limita a orquestrar comandos nem a empilhar prompts: ele integr
 
 - **Orquestrador determinístico em Rust (0 skills no orquestrador):** controla ordem de estágios, *Context Reset* entre fases, loops (`max_iterations`), proteção criptográfica de caminhos críticos (`immutable_paths` SHA-256), sandboxes locais ou em container, sensores (`command`, `mcp` e avaliadores isolados) e portões humanos auditáveis (`review-bundle.md` + `helium ui`).
 - **Skills agênticas injetadas por fase e por papel:** instruções procedimentais curtas e curadas no padrão aberto `agentskills.io`, injetadas explicitamente apenas nos agentes daquela fase/etapa (ex.: skill de arquitetura no gerador e skill crítica isolada no avaliador), evitando *context rot* e preservando a separação entre quem gera e quem aprova.
-  - **Disponível hoje:** anexo declarativo de arquivos `SKILL.md` em estágios e etapas via `guides:` e `inputs:` (compatível com Kiro, Codex CLI, Claude Code, Gemini CLI e VS Code Copilot).
-  - **Próxima entrega planejada (em desenho):** catálogo de skills padrão embutidas no binário (`skills: [...]` por `step`/`sensor`), `helium init` com onboarding enxuto de arquitetura/infraestrutura, `helium context refresh` incremental e Code Graph local.
+  - **Disponível hoje:** motor `helium-core` 100% puro e declarativo em runtime (zero skills no código do motor; resolve apenas disco via `skill_paths` no YAML -> `.helium/skills/` -> `.agents/skills/` -> `HELIUM_SKILLS_DIR`), catálogo inicial com 8 skills em `skills/` na raiz do repositório (incluindo Fase 0 `intent-capture`), CLI `helium skills list [--templates]/show/export [--from]/validate` e anexo de arquivos via `guides:` (compatível com Kiro, Codex CLI, Claude Code, OpenCode, Gemini CLI e VS Code Copilot).
+  - **Próxima entrega planejada (Fatia A2 e Fatia B):** mini-formulário clicável de `questions.json` na `helium ui`, `helium init` com inventário determinístico e onboarding enxuto, `helium context status/refresh` incremental e Code Graph AST local (Tree-sitter).
 
 ## Estrutura do Repositório
 
@@ -19,11 +19,12 @@ helium-framework/
   Cargo.toml                    # Workspace Rust
   schemas/
     workflow.v1.schema.json     # JSON Schema oficial (v1alpha1)
+  skills/                       # Catálogo declarativo de 8 skills iniciais (`agentskills.io`, fora do motor Rust)
   crates/
     helium-core/                # Modelo de domínio, parser YAML/JSON, validador, tipos de estado
     helium-store/               # Persistência durável (.helium/runs), events.jsonl, state.json, review bundles
     helium-exec/                # Motor determinístico, LocalProcessSandbox, ContainerSandbox (Docker/Podman), cliente MCP (stdio), AgentAdapter (cli, codex-cli), loops, expect_exit, immutable_paths
-    helium-cli/                 # Binário `helium` (validate, run, resume, runs, status, review, inspect, check, mcp serve, ui)
+    helium-cli/                 # Binário `helium` (validate, run, resume, runs, status, review, inspect, check, skills, mcp serve, ui)
   sdks/
     python/                     # SDK fino Python sem dependências externas (`helium-sdk`)
     typescript/                 # SDK fino TypeScript/Node sem dependências externas (`@helium-framework/sdk`)
@@ -32,7 +33,7 @@ helium-framework/
     ARCHITECTURE.md             # Especificação completa da arquitetura
     estado-da-arte-harness-engineering.md
     estado-da-arte-skills-agenticas.md
-    adr/                        # Registros de decisão arquitetural (ADR-001 a ADR-006)
+    adr/                        # Registros de decisão arquitetural (ADR-001 a ADR-007)
     artigos/                    # 14 referências de Harness Engineering na íntegra
     artigos-skills/             # 23 referências de Skills Agênticas na íntegra
     examples/                   # Fluxos declarativos, adaptador de referência e perfis Codex CLI
@@ -42,6 +43,7 @@ helium-framework/
 
 ```bash
 # Validar workflows declarativos
+cargo run -p helium-cli -- validate docs/examples/sdlc-skills-workflow.yaml
 cargo run -p helium-cli -- validate docs/examples/sdlc-pilot-workflow.yaml
 cargo run -p helium-cli -- validate docs/examples/sdlc-workflow.yaml
 cargo run -p helium-cli -- validate docs/examples/bugfix-tdd-workflow.yaml
@@ -76,6 +78,13 @@ cargo run -p helium-cli -- ui --port 7070
 
 # Expor o Helium como servidor MCP via stdio (JSON-RPC 2.0)
 cargo run -p helium-cli -- mcp serve --workdir .
+
+# Inspecionar moldes, materializar (.agents/skills/) e validar skills agênticas declarativas
+cargo run -p helium-cli -- skills list --templates
+cargo run -p helium-cli -- skills export --all
+cargo run -p helium-cli -- skills list
+cargo run -p helium-cli -- skills show intent-capture
+cargo run -p helium-cli -- skills validate
 ```
 
 ## Qualidade e Testes

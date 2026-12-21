@@ -1,8 +1,17 @@
+mod inputs;
+mod skills_check;
+#[cfg(test)]
+mod tests;
+
+pub use inputs::{render_template, resolve_inputs, ResolvedInputs};
+pub use skills_check::{collect_workflow_warnings, validate_workflow_skills_on_disk};
+
 use crate::model::{
-    parse_duration_str, AgentProfileSpec, CoreError, RejectPolicy, StepKind, StepSpec, Workflow,
+    parse_duration_str, AgentProfileSpec, RejectPolicy, StepKind, StepSpec, Workflow,
     SUPPORTED_API_VERSION, SUPPORTED_KIND,
 };
-use std::collections::{BTreeMap, HashSet};
+use crate::skills::is_valid_skill_name;
+use std::collections::HashSet;
 use thiserror::Error;
 
 #[derive(Debug, Clone, Error, PartialEq, Eq)]
@@ -146,6 +155,15 @@ pub fn validate_workflow(wf: &Workflow) -> Result<(), Vec<ValidationError>> {
         validate_profile(profile, &p, &mut errors);
     }
 
+    for (idx, skill_dir) in wf.skill_paths.iter().enumerate() {
+        if skill_dir.trim().is_empty() {
+            errors.push(ValidationError::new(
+                format!("skill_paths[{idx}]"),
+                "skill_paths entry cannot be empty",
+            ));
+        }
+    }
+
     if wf.stages.is_empty() {
         errors.push(ValidationError::new(
             "stages",
@@ -174,6 +192,8 @@ pub fn validate_workflow(wf: &Workflow) -> Result<(), Vec<ValidationError>> {
                 "stage name cannot be empty",
             ));
         }
+
+        validate_skill_list(&stage.skills, &format!("{p}.skills"), &mut errors);
 
         let has_steps = !stage.steps.is_empty();
         let has_loop = stage.loop_spec.is_some();
@@ -333,6 +353,15 @@ fn validate_step(
 
     match step.kind {
         StepKind::Command => {
+            if !step.skills.is_empty() {
+                errors.push(ValidationError::new(
+                    format!("{path}.skills"),
+                    format!(
+                        "command step '{}' cannot declare 'skills' (skills apply only to 'agent' steps/sensors)",
+                        step.id
+                    ),
+                ));
+            }
             let has_run = step
                 .run
                 .as_deref()
@@ -380,6 +409,7 @@ fn validate_step(
             }
         }
         StepKind::Agent => {
+            validate_skill_list(&step.skills, &format!("{path}.skills"), errors);
             if step.prompt.as_deref().unwrap_or("").trim().is_empty() {
                 errors.push(ValidationError::new(
                     format!("{path}.prompt"),
@@ -388,6 +418,15 @@ fn validate_step(
             }
         }
         StepKind::Mcp => {
+            if !step.skills.is_empty() {
+                errors.push(ValidationError::new(
+                    format!("{path}.skills"),
+                    format!(
+                        "mcp step '{}' cannot declare 'skills' (skills apply only to 'agent' steps/sensors)",
+                        step.id
+                    ),
+                ));
+            }
             match step.server.as_deref().map(str::trim) {
                 Some(server_name) if !server_name.is_empty() => {
                     if !wf.mcp_servers.contains_key(server_name) {
@@ -445,366 +484,22 @@ fn validate_step(
     }
 }
 
-#[derive(Debug, Clone)]
-pub struct ResolvedInputs {
-    pub values: BTreeMap<String, String>,
-    pub masked_values: BTreeMap<String, String>,
-    pub secret_literals: Vec<String>,
-}
-
-pub fn resolve_inputs(
-    wf: &Workflow,
-    provided: &BTreeMap<String, String>,
-) -> Result<ResolvedInputs, CoreError> {
-    let mut values = BTreeMap::new();
-    let mut masked_values = BTreeMap::new();
-    let mut secret_literals = Vec::new();
-
-    for (name, spec) in &wf.inputs {
-        let resolved = provided
-            .get(name)
-            .cloned()
-            .or_else(|| spec.default.as_ref().map(json_value_to_string));
-
-        match resolved {
-            Some(v) => {
-                if spec.secret {
-                    if !v.is_empty() {
-                        secret_literals.push(v.clone());
-                    }
-                    masked_values.insert(name.clone(), "***REDACTED***".to_string());
-                } else {
-                    masked_values.insert(name.clone(), v.clone());
-                }
-                values.insert(name.clone(), v);
-            }
-            None if spec.required => return Err(CoreError::MissingInput(name.clone())),
-            None => {}
+fn validate_skill_list(skills: &[String], path: &str, errors: &mut Vec<ValidationError>) {
+    let mut seen = HashSet::new();
+    for (idx, name) in skills.iter().enumerate() {
+        let item_path = format!("{path}[{idx}]");
+        if !is_valid_skill_name(name) {
+            errors.push(ValidationError::new(
+                item_path,
+                format!(
+                    "invalid skill name '{name}': expected kebab-case (1..=64 lowercase ASCII letters, digits, single '-')"
+                ),
+            ));
+        } else if !seen.insert(name.as_str()) {
+            errors.push(ValidationError::new(
+                item_path,
+                format!("duplicate skill '{name}'"),
+            ));
         }
-    }
-
-    // Pass through extra CLI vars not declared in workflow.inputs (non-secret)
-    for (k, v) in provided {
-        if !values.contains_key(k) {
-            values.insert(k.clone(), v.clone());
-            masked_values.insert(k.clone(), v.clone());
-        }
-    }
-
-    Ok(ResolvedInputs {
-        values,
-        masked_values,
-        secret_literals,
-    })
-}
-
-fn json_value_to_string(val: &serde_json::Value) -> String {
-    match val {
-        serde_json::Value::String(s) => s.clone(),
-        other => other.to_string(),
-    }
-}
-
-/// Replaces `{{ inputs.key }}` and `{{ key }}` placeholders with resolved values.
-pub fn render_template(template: &str, vars: &BTreeMap<String, String>) -> String {
-    let mut result = template.to_string();
-    for (k, v) in vars {
-        for pattern in [
-            format!("{{{{ inputs.{k} }}}}"),
-            format!("{{{{inputs.{k}}}}}"),
-            format!("{{{{ {k} }}}}"),
-            format!("{{{{{k}}}}}"),
-        ] {
-            if result.contains(&pattern) {
-                result = result.replace(&pattern, v);
-            }
-        }
-    }
-    result
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::model::{parse_workflow_file, parse_workflow_str, ExpectExit};
-    use std::path::PathBuf;
-
-    #[test]
-    fn validates_repo_example_workflows() {
-        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("..")
-            .join("..");
-        for rel in [
-            "docs/examples/sdlc-workflow.yaml",
-            "docs/examples/sdlc-pilot-workflow.yaml",
-            "docs/examples/bugfix-tdd-workflow.yaml",
-            "docs/examples/phase1-deterministic-demo.yaml",
-            "docs/examples/phase2-agent-loop-demo.yaml",
-            "docs/examples/phase4-mcp-container-demo.yaml",
-        ] {
-            let path = root.join(rel);
-            let wf = parse_workflow_file(&path).expect("example YAML should parse");
-            if let Err(errs) = validate_workflow(&wf) {
-                panic!("validation failed for {rel}: {errs:?}");
-            }
-        }
-    }
-
-    #[test]
-    fn expect_exit_variants_match() {
-        assert!(ExpectExit::Zero.matches(0));
-        assert!(!ExpectExit::Zero.matches(1));
-        assert!(ExpectExit::NonZero.matches(1));
-        assert!(!ExpectExit::NonZero.matches(0));
-        assert!(ExpectExit::Code(42).matches(42));
-        assert!(!ExpectExit::Code(42).matches(0));
-    }
-
-    #[test]
-    fn rejects_unknown_goto_stage() {
-        let yaml = r#"
-apiVersion: helium.dev/v1alpha1
-kind: Workflow
-metadata:
-  name: invalid-goto
-stages:
-  - id: s1
-    name: Stage 1
-    steps:
-      - id: step1
-        kind: command
-        run: "echo ok"
-    human_gate:
-      enabled: true
-      on_reject:
-        goto_stage: ghost-stage
-"#;
-        let wf = parse_workflow_str(yaml).unwrap();
-        let errs = validate_workflow(&wf).unwrap_err();
-        assert!(errs.iter().any(|e| e.message.contains("ghost-stage")));
-    }
-
-    #[test]
-    fn masks_secret_inputs_on_resolution() {
-        let yaml = r#"
-apiVersion: helium.dev/v1alpha1
-kind: Workflow
-metadata:
-  name: secret-test
-inputs:
-  api_token:
-    type: string
-    required: true
-    secret: true
-  env_name:
-    type: string
-    default: staging
-stages:
-  - id: s1
-    name: Stage 1
-    steps:
-      - id: step1
-        kind: command
-        run: "echo ok"
-"#;
-        let wf = parse_workflow_str(yaml).unwrap();
-        let mut provided = BTreeMap::new();
-        provided.insert("api_token".to_string(), "super-secret-xyz".to_string());
-        let resolved = resolve_inputs(&wf, &provided).unwrap();
-        assert_eq!(
-            resolved.values.get("api_token").unwrap(),
-            "super-secret-xyz"
-        );
-        assert_eq!(
-            resolved.masked_values.get("api_token").unwrap(),
-            "***REDACTED***"
-        );
-        assert_eq!(resolved.values.get("env_name").unwrap(), "staging");
-        assert_eq!(resolved.secret_literals, vec!["super-secret-xyz"]);
-    }
-
-    #[test]
-    fn validates_agent_profiles_and_rejects_unknown_adapter() {
-        let valid_yaml = r#"
-apiVersion: helium.dev/v1alpha1
-kind: Workflow
-metadata:
-  name: profiles-ok
-defaults:
-  agent:
-    adapter: cli
-    command: "my-agent-cli"
-    timeout: 5m
-profiles:
-  coder:
-    adapter: cli
-    model: "test-model"
-    max_turns: 10
-    max_tokens: 4096
-stages:
-  - id: s1
-    name: Stage 1
-    steps:
-      - id: a1
-        kind: agent
-        profile: coder
-        prompt: "Implement feature"
-"#;
-        let wf = parse_workflow_str(valid_yaml).unwrap();
-        assert!(validate_workflow(&wf).is_ok());
-
-        let invalid_yaml = r#"
-apiVersion: helium.dev/v1alpha1
-kind: Workflow
-metadata:
-  name: profiles-bad
-profiles:
-  broken:
-    adapter: unsupported-rpc
-    max_turns: 0
-stages:
-  - id: s1
-    name: Stage 1
-    steps:
-      - id: a1
-        kind: agent
-        profile: broken
-        prompt: "Do work"
-"#;
-        let wf_bad = parse_workflow_str(invalid_yaml).unwrap();
-        let errs = validate_workflow(&wf_bad).unwrap_err();
-        assert!(errs.iter().any(|e| e.path == "profiles.broken.adapter"));
-        assert!(errs.iter().any(|e| e.path == "profiles.broken.max_turns"));
-    }
-
-    #[test]
-    fn validates_argv_and_shell_mode_rules() {
-        let valid_yaml = r#"
-apiVersion: helium.dev/v1alpha1
-kind: Workflow
-metadata:
-  name: cross-platform-steps
-defaults:
-  sandbox:
-    provider: local-process
-    shell: portable
-stages:
-  - id: s1
-    name: Stage 1
-    steps:
-      - id: direct-argv
-        kind: command
-        argv: ["helium", "check", "exists", "AGENTS.md"]
-      - id: portable-shell
-        kind: command
-        shell: portable
-        run: "echo hello && exit 0"
-"#;
-        let wf = parse_workflow_str(valid_yaml).unwrap();
-        assert!(validate_workflow(&wf).is_ok());
-
-        let invalid_both = r#"
-apiVersion: helium.dev/v1alpha1
-kind: Workflow
-metadata:
-  name: invalid-both
-stages:
-  - id: s1
-    name: Stage 1
-    steps:
-      - id: bad1
-        kind: command
-        run: "echo hi"
-        argv: ["echo", "hi"]
-      - id: bad2
-        kind: command
-        argv: ["echo", "hi"]
-        shell: bash
-      - id: bad3
-        kind: command
-        argv: []
-"#;
-        let wf_bad = parse_workflow_str(invalid_both).unwrap();
-        let errs = validate_workflow(&wf_bad).unwrap_err();
-        assert!(errs
-            .iter()
-            .any(|e| e.message.contains("both 'run' and 'argv'")));
-        assert!(errs
-            .iter()
-            .any(|e| e.message.contains("combine 'argv' with 'shell'")));
-        assert!(errs.iter().any(|e| e.path.ends_with(".argv")));
-    }
-
-    #[test]
-    fn validates_container_sandbox_and_mcp_steps() {
-        let valid_yaml = r#"
-apiVersion: helium.dev/v1alpha1
-kind: Workflow
-metadata:
-  name: phase4-valid
-defaults:
-  sandbox:
-    provider: container
-    timeout: 5m
-    container:
-      runtime: docker
-      image: alpine:3.20
-      network: none
-      workdir: /workspace
-      mount_workspace: true
-      read_only_rootfs: false
-mcp_servers:
-  helium:
-    transport: stdio
-    command: helium
-    args: ["mcp", "serve"]
-stages:
-  - id: s1
-    name: Stage 1
-    steps:
-      - id: call-mcp
-        kind: mcp
-        server: helium
-        tool: helium_check_exists
-        arguments:
-          paths: ["AGENTS.md"]
-"#;
-        let wf = parse_workflow_str(valid_yaml).unwrap();
-        assert!(validate_workflow(&wf).is_ok());
-
-        let invalid_yaml = r#"
-apiVersion: helium.dev/v1alpha1
-kind: Workflow
-metadata:
-  name: phase4-invalid
-defaults:
-  sandbox:
-    provider: container
-mcp_servers:
-  bad_srv:
-    transport: http
-    command: ""
-stages:
-  - id: s1
-    name: Stage 1
-    steps:
-      - id: bad-mcp
-        kind: mcp
-        server: missing_srv
-        tool: ""
-        arguments: "not-an-object"
-"#;
-        let wf_bad = parse_workflow_str(invalid_yaml).unwrap();
-        let errs = validate_workflow(&wf_bad).unwrap_err();
-        assert!(errs.iter().any(|e| e.path == "defaults.sandbox.container"));
-        assert!(errs
-            .iter()
-            .any(|e| e.path == "mcp_servers.bad_srv.transport"));
-        assert!(errs.iter().any(|e| e.path == "mcp_servers.bad_srv.command"));
-        assert!(errs
-            .iter()
-            .any(|e| e.message.contains("unknown MCP server 'missing_srv'")));
-        assert!(errs.iter().any(|e| e.path.ends_with(".tool")));
-        assert!(errs.iter().any(|e| e.path.ends_with(".arguments")));
     }
 }
