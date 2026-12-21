@@ -1,0 +1,28 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/helium-core",
+    "crates/helium-store",
+    "crates/helium-exec",
+    "crates/helium-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+anyhow = "1.0"
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4.5", features = ["derive"] }
+deno_task_shell = "0.33.3"
+glob = "0.3"
+hex = "0.4"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+serde_yaml = "0.9"
+sha2 = "0.10"
+tempfile = "3.13"
+thiserror = "2.0"
+tokio = { version = "1", features = ["rt", "time", "process", "sync", "net", "io-util"] }

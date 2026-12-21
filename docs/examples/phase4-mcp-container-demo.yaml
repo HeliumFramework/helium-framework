@@ -1,0 +1,70 @@
+apiVersion: helium.dev/v1alpha1
+kind: Workflow
+metadata:
+  name: phase4-mcp-container-demo
+  description: >
+    Exemplo declarativo da Fase 4 demonstrando isolamento em container OCI
+    (provider: container) e integracao MCP nativa (mcp_servers + kind: mcp).
+
+inputs:
+  target_workflow:
+    type: path
+    default: docs/examples/phase1-deterministic-demo.yaml
+    description: Workflow a ser validado pela ferramenta MCP helium_validate
+
+defaults:
+  sandbox:
+    provider: container
+    timeout: 5m
+    container:
+      runtime: docker
+      image: alpine:3.20
+      network: none
+      workdir: /workspace
+      mount_workspace: true
+      read_only_rootfs: false
+  context_policy:
+    reset_between_stages: true
+
+mcp_servers:
+  helium_local:
+    transport: stdio
+    command: helium
+    args: ["mcp", "serve", "--workdir", "."]
+    timeout: 1m
+
+stages:
+  - id: isolated-build
+    name: Build Isolado em Container OCI
+    steps:
+      - id: generate-report
+        kind: command
+        run: >
+          printf '# Isolated Build Report\nSTATUS=OK\n' > "$HELIUM_ARTIFACTS_DIR/build-report.md"
+        outputs:
+          - name: build_report
+            path: artifacts/isolated-build/build-report.md
+    sensors:
+      - id: verify-report-exists-via-mcp
+        kind: mcp
+        server: helium_local
+        tool: helium_check_exists
+        arguments:
+          paths:
+            - "artifacts/isolated-build/build-report.md"
+
+  - id: mcp-audit
+    name: Auditoria via MCP + Revisao Visual
+    steps:
+      - id: validate-contract-via-mcp
+        kind: mcp
+        server: helium_local
+        tool: helium_validate
+        arguments:
+          workflow: "{{ inputs.target_workflow }}"
+    human_gate:
+      enabled: true
+      summary: "Revisar o relatorio gerado em container e a auditoria MCP (via CLI ou `helium ui`)."
+      review_artifacts:
+        - artifacts/isolated-build/build-report.md
+      on_reject: rerun_stage

@@ -1,0 +1,201 @@
+# Exemplo ilustrativo do contrato declarativo do Helium (v0.1 — proposta para revisão)
+# Fluxo de desenvolvimento de software com etapas determinísticas, não determinísticas,
+# sensores independentes e revisão humana ao fim dos estágios estratégicos.
+
+apiVersion: helium.dev/v1alpha1
+kind: Workflow
+metadata:
+  name: sdlc-feature-delivery
+  description: Fluxo completo de entrega de feature com discovery, tech spec, implementação e code review.
+
+inputs:
+  feature_brief:
+    type: string
+    required: true
+  target_repo:
+    type: path
+    default: "."
+
+defaults:
+  sandbox:
+    provider: local-process
+    timeout: 10m
+  context_policy:
+    reset_between_stages: true # Cada estágio começa com contexto limpo a partir dos artefatos aprovados
+
+stages:
+  # ---------------------------------------------------------------------------
+  # 1. DISCOVERY
+  # ---------------------------------------------------------------------------
+  - id: discovery
+    name: Discovery e levantamento de contexto
+    guides:
+      - path: "{{ target_repo }}/AGENTS.md"
+        optional: true
+      - path: "{{ target_repo }}/docs/ARCHITECTURE.md"
+        optional: true
+    steps:
+      - id: collect-repo-map
+        kind: command # Determinístico (funciona com qualquer linguagem/CLI)
+        run: "git status --short && git log -n 10 --oneline"
+        outputs:
+          - name: repo_snapshot
+            path: "artifacts/discovery/repo-snapshot.txt"
+
+      - id: draft-discovery
+        kind: agent # Não determinístico (adaptador plugável)
+        profile: analyst-default
+        prompt: |
+          Analise o pedido "{{ inputs.feature_brief }}" usando o mapa do repositório.
+          Produza um documento objetivo de discovery com escopo, impactos, riscos e dúvidas abertas.
+        inputs:
+          - artifacts/discovery/repo-snapshot.txt
+        outputs:
+          - name: discovery_doc
+            path: "artifacts/discovery/discovery.md"
+          - name: open_questions
+            path: "artifacts/discovery/open-questions.json"
+        budget:
+          max_turns: 15
+          timeout: 5m
+
+    sensors:
+      - id: check-discovery-artifacts
+        kind: command # Sensor computacional determinístico
+        run: "helium-check-exists artifacts/discovery/discovery.md artifacts/discovery/open-questions.json"
+
+    human_gate:
+      enabled: true
+      summary: "Revisar escopo, riscos e responder eventuais dúvidas antes da Tech Spec."
+      review_artifacts:
+        - artifacts/discovery/discovery.md
+        - artifacts/discovery/open-questions.json
+      on_reject: rerun_stage
+
+  # ---------------------------------------------------------------------------
+  # 2. TECH SPEC
+  # ---------------------------------------------------------------------------
+  - id: tech-spec
+    name: Especificação Técnica (Tech Spec)
+    guides:
+      - path: "artifacts/discovery/discovery.md"
+      - path: "reviews/discovery/decision.json"
+    steps:
+      - id: author-tech-spec
+        kind: agent
+        profile: architect-default
+        prompt: |
+          Com base no discovery aprovado e nos comentários humanos, escreva uma Tech Spec
+          detalhando arquitetura, contratos, plano de testes e critérios de aceite verificáveis.
+        outputs:
+          - name: tech_spec
+            path: "artifacts/tech-spec/tech-spec.md"
+          - name: acceptance_criteria
+            path: "artifacts/tech-spec/acceptance-criteria.json"
+        budget:
+          max_turns: 20
+          timeout: 8m
+
+    sensors:
+      - id: spec-critic
+        kind: agent # Avaliador independente com contexto isolado (nunca autoavaliação)
+        profile: evaluator-strict
+        prompt: |
+          Avalie criticamente a Tech Spec em busca de lacunas, ambiguidades, riscos de segurança
+          e critérios de aceite não testáveis. Retorne pass/fail e uma lista objetiva de achados.
+        inputs:
+          - artifacts/tech-spec/tech-spec.md
+          - artifacts/tech-spec/acceptance-criteria.json
+        outputs:
+          - name: spec_audit
+            path: "artifacts/tech-spec/spec-audit.json"
+
+    human_gate:
+      enabled: true
+      summary: "Aprovar desenho técnico e critérios de aceite antes de gerar código."
+      review_artifacts:
+        - artifacts/tech-spec/tech-spec.md
+        - artifacts/tech-spec/acceptance-criteria.json
+        - artifacts/tech-spec/spec-audit.json
+      on_reject: rerun_stage
+
+  # ---------------------------------------------------------------------------
+  # 3. IMPLEMENTATION (Loop determinístico: Gerador -> Sensores -> Correção)
+  # ---------------------------------------------------------------------------
+  - id: implementation
+    name: Implementação guiada por sensores
+    guides:
+      - path: "artifacts/tech-spec/tech-spec.md"
+      - path: "artifacts/tech-spec/acceptance-criteria.json"
+    immutable_paths:
+      - "scripts/ci-*.sh"
+      - "artifacts/tech-spec/**"
+    loop:
+      max_iterations: 4 # Limite determinístico obrigatório contra loops infinitos
+      until: all_sensors_pass
+      steps:
+        - id: implement-changes
+          kind: agent
+          profile: coder-default
+          prompt: |
+            Implemente a Tech Spec aprovada no repositório alvo.
+            Se houver falhas de sensores da iteração anterior, corrija todas antes de finalizar.
+          budget:
+            max_turns: 40
+            timeout: 15m
+
+      sensors:
+        - id: lint-and-format
+          kind: command # Exemplo agnóstico: projeto pode ser Rust, Python, TS, Go, Java, etc.
+          run: "./scripts/ci-lint.sh"
+        - id: automated-tests
+          kind: command
+          run: "./scripts/ci-test.sh"
+          outputs:
+            - name: test_report
+              path: "artifacts/implementation/test-report.json"
+
+    human_gate:
+      enabled: false # Neste exemplo, o humano revisa logo após o estágio de code-review (configurável)
+
+  # ---------------------------------------------------------------------------
+  # 4. CODE REVIEW
+  # ---------------------------------------------------------------------------
+  - id: code-review
+    name: Code Review automatizado e portão humano final
+    guides:
+      - path: "artifacts/tech-spec/tech-spec.md"
+      - path: "artifacts/tech-spec/acceptance-criteria.json"
+    steps:
+      - id: export-diff
+        kind: command
+        run: "git diff > artifacts/code-review/changes.patch"
+        outputs:
+          - name: diff_patch
+            path: "artifacts/code-review/changes.patch"
+
+      - id: independent-code-review
+        kind: agent # Contexto isolado do agente que implementou o código
+        profile: reviewer-strict
+        prompt: |
+          Revise o diff contra a Tech Spec e os critérios de aceite.
+          Aponte bugs, regressões, problemas de arquitetura, segurança e cobertura de testes.
+        inputs:
+          - artifacts/code-review/changes.patch
+          - artifacts/implementation/test-report.json
+        outputs:
+          - name: review_findings
+            path: "artifacts/code-review/review-findings.md"
+        budget:
+          max_turns: 15
+          timeout: 6m
+
+    human_gate:
+      enabled: true
+      summary: "Revisão humana final após testes automatizados e code review independente."
+      review_artifacts:
+        - artifacts/code-review/changes.patch
+        - artifacts/code-review/review-findings.md
+        - artifacts/implementation/test-report.json
+      on_reject:
+        goto_stage: implementation

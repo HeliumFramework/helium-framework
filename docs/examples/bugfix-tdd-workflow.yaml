@@ -1,0 +1,149 @@
+# Exemplo ilustrativo de fluxo Test-First (Red -> Green) no Helium (v0.1)
+# Ideal para correção de bugs (bugfix) e features críticas com contrato bem definido.
+# Usa `expect_exit: non_zero` para provar o bug antes da correção e `immutable_paths`
+# para impedir o agente implementador de alterar o teste de regressão aprovado.
+
+apiVersion: helium.dev/v1alpha1
+kind: Workflow
+metadata:
+  name: bugfix-test-first
+  description: Reproduz o bug em teste falhando (Red), valida com humano, corrige com teste protegido (Green) e revisa.
+
+inputs:
+  bug_report:
+    type: string
+    required: true
+  target_repo:
+    type: path
+    default: "."
+  regression_test_glob:
+    type: string
+    default: "tests/regression/**"
+
+defaults:
+  sandbox:
+    provider: local-process
+    timeout: 10m
+  context_policy:
+    reset_between_stages: true
+
+stages:
+  # ---------------------------------------------------------------------------
+  # 1. REPRODUÇÃO DO BUG (RED)
+  # ---------------------------------------------------------------------------
+  - id: reproduce-bug
+    name: Diagnóstico e teste de regressão (Red)
+    guides:
+      - path: "{{ target_repo }}/AGENTS.md"
+        optional: true
+    steps:
+      - id: write-regression-test
+        kind: agent
+        profile: qa-contract-author
+        prompt: |
+          Investigue o relato de bug "{{ inputs.bug_report }}".
+          Escreva um teste de regressão mínimo em {{ inputs.regression_test_glob }} que reproduza
+          o defeito de forma determinística, sem ainda corrigir o código de produção.
+          Registre a causa raiz suspeita em artifacts/reproduce-bug/diagnosis.md.
+        outputs:
+          - name: diagnosis
+            path: "artifacts/reproduce-bug/diagnosis.md"
+        budget:
+          max_turns: 20
+          timeout: 8m
+
+    sensors:
+      - id: verify-red-state
+        kind: command
+        run: "./scripts/run-regression-tests.sh"
+        expect_exit: non_zero # Prova determinística de que o teste realmente falha antes do fix
+
+    human_gate:
+      enabled: true
+      summary: "Confirmar que o teste reproduz fielmente o bug antes de liberar a correção."
+      review_artifacts:
+        - artifacts/reproduce-bug/diagnosis.md
+      on_reject: rerun_stage
+
+  # ---------------------------------------------------------------------------
+  # 2. CORREÇÃO PROTEGIDA (GREEN)
+  # ---------------------------------------------------------------------------
+  - id: implement-fix
+    name: Correção com teste de regressão imutável (Green)
+    guides:
+      - path: "artifacts/reproduce-bug/diagnosis.md"
+      - path: "reviews/reproduce-bug/decision.json"
+    immutable_paths:
+      - "{{ inputs.regression_test_glob }}" # O agente não pode adulterar o teste para forçar sinal verde
+      - "scripts/run-regression-tests.sh"
+      - "scripts/ci-*.sh"
+    loop:
+      max_iterations: 4
+      until: all_sensors_pass
+      steps:
+        - id: apply-fix
+          kind: agent
+          profile: coder-default
+          prompt: |
+            Corrija a causa raiz do bug no código de produção sem alterar os testes de regressão protegidos.
+            Se algum sensor falhar na iteração anterior, ajuste a implementação até todos passarem.
+          budget:
+            max_turns: 30
+            timeout: 12m
+
+      sensors:
+        - id: regression-tests-green
+          kind: command
+          run: "./scripts/run-regression-tests.sh"
+          expect_exit: zero
+        - id: full-ci-suite
+          kind: command
+          run: "./scripts/ci-test.sh"
+          expect_exit: zero
+        - id: lint-and-format
+          kind: command
+          run: "./scripts/ci-lint.sh"
+          expect_exit: zero
+
+    human_gate:
+      enabled: false
+
+  # ---------------------------------------------------------------------------
+  # 3. CODE REVIEW E PORTÃO HUMANO FINAL
+  # ---------------------------------------------------------------------------
+  - id: code-review
+    name: Revisão independente e aprovação final
+    guides:
+      - path: "artifacts/reproduce-bug/diagnosis.md"
+    steps:
+      - id: export-diff
+        kind: command
+        run: "git diff > artifacts/code-review/changes.patch"
+        outputs:
+          - name: diff_patch
+            path: "artifacts/code-review/changes.patch"
+
+      - id: independent-review
+        kind: agent
+        profile: reviewer-strict
+        prompt: |
+          Revise o diff do bugfix verificando se a causa raiz foi tratada de forma limpa,
+          sem efeitos colaterais ou regressões fora do escopo.
+        inputs:
+          - artifacts/code-review/changes.patch
+        outputs:
+          - name: review_findings
+            path: "artifacts/code-review/review-findings.md"
+        budget:
+          max_turns: 12
+          timeout: 5m
+
+    human_gate:
+      enabled: true
+      summary: "Revisar o diff final e aprovar o encerramento do bugfix."
+      review_artifacts:
+        - artifacts/reproduce-bug/diagnosis.md
+        - artifacts/code-review/changes.patch
+        - artifacts/code-review/review-findings.md
+      on_reject:
+        goto_stage: implement-fix

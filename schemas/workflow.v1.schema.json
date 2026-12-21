@@ -1,0 +1,346 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://helium.dev/schemas/workflow.v1.schema.json",
+  "title": "Helium Workflow v1alpha1",
+  "description": "Declarative contract for language-agnostic deterministic and non-deterministic harness workflows.",
+  "type": "object",
+  "required": ["apiVersion", "kind", "metadata", "stages"],
+  "additionalProperties": false,
+  "properties": {
+    "apiVersion": {
+      "const": "helium.dev/v1alpha1"
+    },
+    "kind": {
+      "const": "Workflow"
+    },
+    "metadata": {
+      "type": "object",
+      "required": ["name"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "description": { "type": "string" }
+      }
+    },
+    "inputs": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": ["string", "path", "number", "boolean"],
+            "default": "string"
+          },
+          "required": { "type": "boolean", "default": false },
+          "secret": { "type": "boolean", "default": false },
+          "default": {},
+          "description": { "type": "string" }
+        }
+      }
+    },
+    "defaults": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sandbox": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "provider": { "type": "string", "enum": ["local-process", "container"] },
+            "shell": { "$ref": "#/$defs/shellMode" },
+            "timeout": { "type": "string", "pattern": "^[0-9]+(ms|s|m|h)$" },
+            "container": { "$ref": "#/$defs/containerSandbox" }
+          }
+        },
+        "agent": { "$ref": "#/$defs/agentProfile" },
+        "context_policy": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "reset_between_stages": { "type": "boolean", "default": true }
+          }
+        }
+      }
+    },
+    "profiles": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/agentProfile" }
+    },
+    "mcp_servers": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/mcpServer" },
+      "description": "External MCP (Model Context Protocol) tool servers usable by 'kind: mcp' steps and sensors."
+    },
+    "stages": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/stage" }
+    }
+  },
+  "$defs": {
+    "containerSandbox": {
+      "type": "object",
+      "required": ["image"],
+      "additionalProperties": false,
+      "properties": {
+        "runtime": {
+          "type": "string",
+          "enum": ["docker", "podman"],
+          "default": "docker"
+        },
+        "binary": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Optional explicit executable path overriding the runtime binary name."
+        },
+        "image": { "type": "string", "minLength": 1 },
+        "network": {
+          "type": "string",
+          "default": "none",
+          "description": "Container network mode (defaults to 'none' for isolation)."
+        },
+        "workdir": {
+          "type": "string",
+          "minLength": 1,
+          "default": "/workspace"
+        },
+        "mount_workspace": {
+          "type": "boolean",
+          "default": true
+        },
+        "read_only_rootfs": {
+          "type": "boolean",
+          "default": false
+        },
+        "user": { "type": "string" },
+        "extra_args": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "mcpServer": {
+      "type": "object",
+      "required": ["command"],
+      "additionalProperties": false,
+      "properties": {
+        "transport": {
+          "type": "string",
+          "enum": ["stdio"],
+          "default": "stdio"
+        },
+        "command": { "type": "string", "minLength": 1 },
+        "args": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "secret_env": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "timeout": { "type": "string", "pattern": "^[0-9]+(ms|s|m|h)$" }
+      }
+    },
+    "agentProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "adapter": {
+          "type": "string",
+          "enum": ["cli", "codex-cli"],
+          "default": "cli"
+        },
+        "command": { "type": "string", "minLength": 1 },
+        "model": { "type": "string" },
+        "system_prompt": { "type": "string" },
+        "sandbox_mode": {
+          "type": "string",
+          "enum": ["read-only", "workspace-write", "danger-full-access"]
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "secret_env": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "timeout": { "type": "string", "pattern": "^[0-9]+(ms|s|m|h)$" },
+        "max_turns": { "type": "integer", "minimum": 1 },
+        "max_tokens": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "guide": {
+      "type": "object",
+      "required": ["path"],
+      "additionalProperties": false,
+      "properties": {
+        "path": { "type": "string", "minLength": 1 },
+        "optional": { "type": "boolean", "default": false }
+      }
+    },
+    "output": {
+      "type": "object",
+      "required": ["name", "path"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "path": { "type": "string", "minLength": 1 },
+        "schema": { "type": "string" }
+      }
+    },
+    "shellMode": {
+      "type": "string",
+      "enum": ["portable", "system", "sh", "bash", "pwsh", "powershell", "cmd"],
+      "default": "portable",
+      "description": "Shell engine for 'run' commands. Defaults to 'portable' (built-in cross-platform deno_task_shell)."
+    },
+    "expectExit": {
+      "oneOf": [
+        { "type": "string", "enum": ["zero", "non_zero"] },
+        { "type": "integer" }
+      ]
+    },
+    "step": {
+      "type": "object",
+      "required": ["id", "kind"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "kind": { "type": "string", "enum": ["command", "agent", "mcp"] },
+        "run": { "type": "string" },
+        "argv": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string" },
+          "description": "Direct process argument vector executed without any shell (mutually exclusive with 'run' and 'shell')."
+        },
+        "shell": { "$ref": "#/$defs/shellMode" },
+        "server": {
+          "type": "string",
+          "minLength": 1,
+          "description": "MCP server name declared under workflow 'mcp_servers' (required when kind is 'mcp')."
+        },
+        "tool": {
+          "type": "string",
+          "minLength": 1,
+          "description": "MCP tool name to invoke via tools/call (required when kind is 'mcp')."
+        },
+        "arguments": {
+          "type": "object",
+          "description": "JSON arguments object passed to the MCP tool (only valid when kind is 'mcp')."
+        },
+        "expect_exit": { "$ref": "#/$defs/expectExit" },
+        "timeout": { "type": "string", "pattern": "^[0-9]+(ms|s|m|h)$" },
+        "env": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "secret_env": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "profile": { "type": "string" },
+        "prompt": { "type": "string" },
+        "inputs": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "outputs": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/output" }
+        },
+        "budget": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "max_turns": { "type": "integer", "minimum": 1 },
+            "max_tokens": { "type": "integer", "minimum": 1 },
+            "timeout": { "type": "string", "pattern": "^[0-9]+(ms|s|m|h)$" }
+          }
+        }
+      }
+    },
+    "loop": {
+      "type": "object",
+      "required": ["max_iterations", "steps"],
+      "additionalProperties": false,
+      "properties": {
+        "max_iterations": { "type": "integer", "minimum": 1 },
+        "until": {
+          "type": "string",
+          "enum": ["all_sensors_pass"],
+          "default": "all_sensors_pass"
+        },
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/step" }
+        },
+        "sensors": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/step" }
+        }
+      }
+    },
+    "humanGate": {
+      "type": "object",
+      "required": ["enabled"],
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "summary": { "type": "string" },
+        "review_artifacts": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "on_reject": {
+          "oneOf": [
+            { "const": "rerun_stage" },
+            {
+              "type": "object",
+              "required": ["goto_stage"],
+              "additionalProperties": false,
+              "properties": {
+                "goto_stage": { "type": "string", "minLength": 1 }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "stage": {
+      "type": "object",
+      "required": ["id", "name"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "name": { "type": "string", "minLength": 1 },
+        "guides": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/guide" }
+        },
+        "immutable_paths": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "steps": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/step" }
+        },
+        "sensors": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/step" }
+        },
+        "loop": { "$ref": "#/$defs/loop" },
+        "human_gate": { "$ref": "#/$defs/humanGate" }
+      }
+    }
+  }
+}

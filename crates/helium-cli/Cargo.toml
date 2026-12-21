@@ -1,0 +1,22 @@
+[package]
+name = "helium-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "helium"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+helium-core = { path = "../helium-core" }
+helium-exec = { path = "../helium-exec" }
+helium-store = { path = "../helium-store" }
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

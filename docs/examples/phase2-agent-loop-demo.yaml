@@ -1,0 +1,123 @@
+# Demo executável da Fase 2 do Helium Framework:
+# - Estágio 1: etapa `kind: agent` produz uma especificação e pausa no `human_gate`.
+# - Estágio 2: reset de contexto entre estágios (lê apenas o `guide` aprovado),
+#   protege arquivos de contrato com `immutable_paths`, executa um `loop` limitado
+#   (gerador -> sensor determinístico + avaliador independente -> autocorreção)
+#   e abre o `human_gate` final com telemetria e evidências.
+#
+# Exemplo de execução com o adaptador de referência em Python:
+#   helium run docs/examples/phase2-agent-loop-demo.yaml \
+#     --agent-cmd "python docs/examples/adapters/demo_agent.py"
+
+apiVersion: helium.dev/v1alpha1
+kind: Workflow
+metadata:
+  name: phase2-agent-loop-demo
+  description: Demonstra etapas kind:agent, loop com autocorreção via sensores estruturados, avaliador isolado e reset de contexto.
+
+inputs:
+  feature_name:
+    type: string
+    default: "discount-calculator"
+
+defaults:
+  sandbox:
+    provider: local-process
+    timeout: 60s
+  context_policy:
+    reset_between_stages: true
+
+profiles:
+  architect-demo:
+    adapter: cli
+    model: "demo-architect-v1"
+    system_prompt: "Escreva especificações concisas com critérios de aceite verificáveis."
+    max_turns: 5
+    max_tokens: 4000
+  coder-demo:
+    adapter: cli
+    model: "demo-coder-v1"
+    system_prompt: "Implemente a especificação e corrija todas as falhas de sensores."
+    max_turns: 10
+    max_tokens: 8000
+  evaluator-demo:
+    adapter: cli
+    model: "demo-evaluator-v1"
+    system_prompt: "Avalie independentemente o artefato produzido contra a especificação."
+    max_turns: 3
+    max_tokens: 2000
+
+stages:
+  - id: draft-spec
+    name: Especificação inicial (Agent)
+    steps:
+      - id: author-spec
+        kind: agent
+        profile: architect-demo
+        prompt: |
+          Crie uma especificação curta para "{{ inputs.feature_name }}" exigindo o marcador
+          "STATUS=VERIFIED" no arquivo de saída final.
+        outputs:
+          - name: spec_doc
+            path: "artifacts/draft-spec/spec.md"
+        budget:
+          max_turns: 5
+          max_tokens: 4000
+          timeout: 30s
+    human_gate:
+      enabled: true
+      summary: "Aprovar a especificação antes de iniciar o loop de implementação."
+      review_artifacts:
+        - "artifacts/draft-spec/spec.md"
+      on_reject: rerun_stage
+
+  - id: implement-and-refine
+    name: Implementação com loop de autocorreção
+    guides:
+      - path: "artifacts/draft-spec/spec.md"
+    immutable_paths:
+      - "AGENTS.md"
+    loop:
+      max_iterations: 3
+      until: all_sensors_pass
+      steps:
+        - id: implement-feature
+          kind: agent
+          profile: coder-demo
+          prompt: |
+            Implemente "{{ inputs.feature_name }}" em artifacts/implement-and-refine/result.txt
+            respeitando integralmente a especificação em artifacts/draft-spec/spec.md.
+            Se houver falhas de sensores da iteração anterior, corrija todas.
+          outputs:
+            - name: implementation_result
+              path: "artifacts/implement-and-refine/result.txt"
+          budget:
+            max_turns: 10
+            max_tokens: 8000
+            timeout: 30s
+      sensors:
+        - id: verify-marker
+          kind: command
+          argv:
+            - "helium"
+            - "check"
+            - "contains"
+            - "artifacts/implement-and-refine/result.txt"
+            - "--pattern"
+            - "STATUS=VERIFIED"
+        - id: independent-evaluator
+          kind: agent
+          profile: evaluator-demo
+          prompt: "Verifique de forma independente se result.txt cumpre a especificação."
+          inputs:
+            - "artifacts/implement-and-refine/result.txt"
+          outputs:
+            - name: audit_report
+              path: "artifacts/implement-and-refine/audit.json"
+    human_gate:
+      enabled: true
+      summary: "Revisar o artefato corrigido e o parecer do avaliador independente."
+      review_artifacts:
+        - "artifacts/implement-and-refine/result.txt"
+        - "artifacts/implement-and-refine/audit.json"
+      on_reject: rerun_stage

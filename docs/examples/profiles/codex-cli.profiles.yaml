@@ -1,0 +1,42 @@
+# Template pronto de perfis para executar o fluxo SDLC do Helium com OpenAI Codex CLI.
+# Copie para `.helium/profiles.yaml` no seu projeto ou passe via `--profiles`:
+#   helium run docs/examples/sdlc-pilot-workflow.yaml \
+#     --profiles docs/examples/profiles/codex-cli.profiles.yaml \
+#     --var feature_brief="..."
+
+default:
+  adapter: codex-cli
+  command: "codex"
+  sandbox_mode: read-only
+  timeout: 6m
+
+profiles:
+  analyst-default:
+    adapter: codex-cli
+    sandbox_mode: read-only
+    system_prompt: "Você é um engenheiro sênior conduzindo Discovery objetivo e baseado em evidências do repositório."
+    timeout: 5m
+
+  architect-default:
+    adapter: codex-cli
+    sandbox_mode: read-only
+    system_prompt: "Você é um arquiteto de software escrevendo uma Tech Spec clara, enxuta e verificável."
+    timeout: 8m
+
+  evaluator-strict:
+    adapter: codex-cli
+    sandbox_mode: read-only
+    system_prompt: "Você é um avaliador técnico independente. Seja rigoroso e nunca aprove especificações vagas."
+    timeout: 4m
+
+  coder-default:
+    adapter: codex-cli
+    sandbox_mode: workspace-write
+    system_prompt: "Você é um engenheiro implementando a Tech Spec aprovada com código limpo, seguro e testado."
+    timeout: 15m
+
+  reviewer-strict:
+    adapter: codex-cli
+    sandbox_mode: read-only
+    system_prompt: "Você é um revisor de código independente. Busque bugs, regressões e violações da Tech Spec."
+    timeout: 6m

@@ -1,0 +1,87 @@
+# Helium Framework
+
+Framework ponta a ponta de *harness engineering* que combina um **motor determinístico em Rust** com uma camada declarativa de **skills agênticas (`SKILL.md` / `agentskills.io`)**, sensores de verificação e revisão humana ao fim de cada estágio — cobrindo tanto a parte determinística quanto a não determinística do ciclo de desenvolvimento de software (SDLC) de forma independente de linguagem.
+
+## Fluxo Ponta a Ponta: Motor Determinístico + Skills Agênticas
+
+O Helium não se limita a orquestrar comandos nem a empilhar prompts: ele integra **feedforward** (orientação antes da ação) e **feedback mecânico** (verificação após a ação) em um único contrato declarativo (YAML/JSON):
+
+- **Orquestrador determinístico em Rust (0 skills no orquestrador):** controla ordem de estágios, *Context Reset* entre fases, loops (`max_iterations`), proteção criptográfica de caminhos críticos (`immutable_paths` SHA-256), sandboxes locais ou em container, sensores (`command`, `mcp` e avaliadores isolados) e portões humanos auditáveis (`review-bundle.md` + `helium ui`).
+- **Skills agênticas injetadas por fase e por papel:** instruções procedimentais curtas e curadas no padrão aberto `agentskills.io`, injetadas explicitamente apenas nos agentes daquela fase/etapa (ex.: skill de arquitetura no gerador e skill crítica isolada no avaliador), evitando *context rot* e preservando a separação entre quem gera e quem aprova.
+  - **Disponível hoje:** anexo declarativo de arquivos `SKILL.md` em estágios e etapas via `guides:` e `inputs:` (compatível com Kiro, Codex CLI, Claude Code, Gemini CLI e VS Code Copilot).
+  - **Próxima entrega planejada (em desenho):** catálogo de skills padrão embutidas no binário (`skills: [...]` por `step`/`sensor`), `helium init` com onboarding enxuto de arquitetura/infraestrutura, `helium context refresh` incremental e Code Graph local.
+
+## Estrutura do Repositório
+
+```text
+helium-framework/
+  AGENTS.md                     # Índice enxuto para humanos e agentes
+  Cargo.toml                    # Workspace Rust
+  schemas/
+    workflow.v1.schema.json     # JSON Schema oficial (v1alpha1)
+  crates/
+    helium-core/                # Modelo de domínio, parser YAML/JSON, validador, tipos de estado
+    helium-store/               # Persistência durável (.helium/runs), events.jsonl, state.json, review bundles
+    helium-exec/                # Motor determinístico, LocalProcessSandbox, ContainerSandbox (Docker/Podman), cliente MCP (stdio), AgentAdapter (cli, codex-cli), loops, expect_exit, immutable_paths
+    helium-cli/                 # Binário `helium` (validate, run, resume, runs, status, review, inspect, check, mcp serve, ui)
+  sdks/
+    python/                     # SDK fino Python sem dependências externas (`helium-sdk`)
+    typescript/                 # SDK fino TypeScript/Node sem dependências externas (`@helium-framework/sdk`)
+    go/                         # SDK fino Go sem dependências externas (`github.com/helium-framework/helium-sdk-go`)
+  docs/
+    ARCHITECTURE.md             # Especificação completa da arquitetura
+    estado-da-arte-harness-engineering.md
+    estado-da-arte-skills-agenticas.md
+    adr/                        # Registros de decisão arquitetural (ADR-001 a ADR-006)
+    artigos/                    # 14 referências de Harness Engineering na íntegra
+    artigos-skills/             # 23 referências de Skills Agênticas na íntegra
+    examples/                   # Fluxos declarativos, adaptador de referência e perfis Codex CLI
+```
+
+## Comandos da CLI (Fases 1 a 4)
+
+```bash
+# Validar workflows declarativos
+cargo run -p helium-cli -- validate docs/examples/sdlc-pilot-workflow.yaml
+cargo run -p helium-cli -- validate docs/examples/sdlc-workflow.yaml
+cargo run -p helium-cli -- validate docs/examples/bugfix-tdd-workflow.yaml
+cargo run -p helium-cli -- validate docs/examples/phase1-deterministic-demo.yaml
+cargo run -p helium-cli -- validate docs/examples/phase2-agent-loop-demo.yaml
+cargo run -p helium-cli -- validate docs/examples/phase4-mcp-container-demo.yaml
+
+# Executar o fluxo piloto SDLC completo com OpenAI Codex CLI (pausa no human_gate de discovery)
+cargo run -p helium-cli -- run docs/examples/sdlc-pilot-workflow.yaml \
+  --profiles docs/examples/profiles/codex-cli.profiles.yaml \
+  --var feature_brief="Descreva sua demanda de engenharia" \
+  --var lint_cmd="cargo clippy --all-targets -- -D warnings" \
+  --var test_cmd="cargo test --workspace"
+
+# Executar um workflow com adaptador CLI agnóstico de linguagem
+cargo run -p helium-cli -- run docs/examples/phase2-agent-loop-demo.yaml \
+  --agent-cmd "python docs/examples/adapters/demo_agent.py"
+
+# Listar execuções, inspecionar status, pacote de revisão humana e linha do tempo de eventos
+cargo run -p helium-cli -- runs
+cargo run -p helium-cli -- status <run_id>
+cargo run -p helium-cli -- review show <run_id>
+cargo run -p helium-cli -- inspect <run_id>
+
+# Registrar decisão humana e retomar execução
+cargo run -p helium-cli -- review approve <run_id> --comment "Aprovado" --resume
+cargo run -p helium-cli -- review reject <run_id> --comment "Ajustar critério X" --resume
+cargo run -p helium-cli -- review abort <run_id> --reason "Escopo cancelado"
+
+# Abrir interface visual local de revisão humana (http://127.0.0.1:7070)
+cargo run -p helium-cli -- ui --port 7070
+
+# Expor o Helium como servidor MCP via stdio (JSON-RPC 2.0)
+cargo run -p helium-cli -- mcp serve --workdir .
+```
+
+## Qualidade e Testes
+
+```bash
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+```

@@ -1,0 +1,69 @@
+# Fluxo determinístico de demonstração da Fase 1 (roda sem depender de LLM)
+# Exercita: 3 estágios, expect_exit (zero e non_zero), immutable_paths,
+# sensor com saída JSON estruturada e human_gate com pausa/aprovação/retomada.
+
+apiVersion: helium.dev/v1alpha1
+kind: Workflow
+metadata:
+  name: phase1-deterministic-demo
+  description: Demonstração executável da Fase 1 com 3 estágios determinísticos e portões humanos.
+
+inputs:
+  project_label:
+    type: string
+    default: "helium-demo"
+
+defaults:
+  sandbox:
+    provider: local-process
+    shell: portable
+    timeout: 2m
+  context_policy:
+    reset_between_stages: true
+
+stages:
+  - id: check-red
+    name: Verificação inicial (estado Red esperado)
+    steps:
+      - id: generate-report
+        kind: command
+        run: 'echo "Fase 1 demo para {{ inputs.project_label }}" > "$HELIUM_ARTIFACTS_DIR/discovery.txt"'
+    sensors:
+      - id: prove-expected-failure
+        kind: command
+        run: "exit 2"
+        expect_exit: non_zero
+    human_gate:
+      enabled: true
+      summary: "Confirmar evidências do estágio 1 antes de prosseguir."
+      review_artifacts:
+        - "artifacts/check-red/discovery.txt"
+      on_reject: rerun_stage
+
+  - id: verify-protected
+    name: Execução protegida com immutable_paths
+    immutable_paths:
+      - "AGENTS.md"
+      - "docs/ARCHITECTURE.md"
+    steps:
+      - id: produce-summary
+        kind: command
+        run: 'echo "Artefato validado com arquivos criticos intactos" > "$HELIUM_ARTIFACTS_DIR/summary.txt"'
+    sensors:
+      - id: structured-check
+        kind: command
+        run: 'echo ''{"status":"pass","summary":"Sensor determinístico OK","findings":["Nenhum arquivo imutável alterado"]}'''
+    human_gate:
+      enabled: true
+      summary: "Aprovar pacote final do estágio 2 antes do encerramento."
+      review_artifacts:
+        - "artifacts/verify-protected/summary.txt"
+      on_reject:
+        goto_stage: check-red
+
+  - id: finalize
+    name: Encerramento determinístico
+    steps:
+      - id: finish
+        kind: command
+        run: 'echo "Execucao concluida para {{ inputs.project_label }}"'

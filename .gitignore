@@ -1,0 +1,18 @@
+# Rust build artifacts
+/target/
+
+# Helium runtime execution state (keep .helium/skills and .helium/context trackable)
+.helium/runs/
+
+# SDK & tooling caches
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+**/node_modules/
+sdks/typescript/dist/
+
+# Logs and OS metadata
+*.log
+.DS_Store
+Thumbs.db
+

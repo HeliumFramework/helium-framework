@@ -1,0 +1,19 @@
+[package]
+name = "helium-exec"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+chrono.workspace = true
+deno_task_shell.workspace = true
+glob.workspace = true
+helium-core = { path = "../helium-core" }
+helium-store = { path = "../helium-store" }
+hex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
