@@ -93,6 +93,8 @@ stages:
     name: Technical Discovery
     guides:
       - path: "artifacts/intent/intent.md"
+      - path: "reviews/intent-capture/decision.json"
+        optional: true
       - path: "AGENTS.md"
         optional: true
       - path: ".helium/context/architecture.md"
@@ -140,42 +142,49 @@ stages:
     name: Technical Specification
     guides:
       - path: "artifacts/intent/intent.md"
+      - path: "reviews/intent-capture/decision.json"
+        optional: true
       - path: "artifacts/discovery/discovery.md"
       - path: "reviews/discovery/decision.json"
-    steps:
-      - id: author-tech-spec
-        kind: agent
-        profile: architect-default
-        skills: [tech-spec-architect]
-        prompt: |
-          Author the Tech Spec and verifiable acceptance criteria for "{{{{ inputs.feature_brief }}}}".
-        outputs:
-          - name: tech_spec
-            path: "artifacts/tech-spec/tech-spec.md"
-          - name: acceptance_criteria
-            path: "artifacts/tech-spec/acceptance-criteria.json"
-        budget:
-          max_turns: 20
-          timeout: 8m
-    sensors:
-      - id: check-spec-json
-        kind: command
-        run: "helium check json artifacts/tech-spec/acceptance-criteria.json"
-      - id: spec-critic
-        kind: agent
-        profile: evaluator-strict
-        skills: [spec-critic]
-        prompt: |
-          Independently audit the Tech Spec and acceptance criteria in read-only mode.
-        inputs:
-          - "artifacts/tech-spec/tech-spec.md"
-          - "artifacts/tech-spec/acceptance-criteria.json"
-        outputs:
-          - name: spec_audit
-            path: "artifacts/tech-spec/spec-audit.json"
-        budget:
-          max_turns: 8
-          timeout: 4m
+        optional: true
+    loop:
+      max_iterations: 3
+      until: all_sensors_pass
+      steps:
+        - id: author-tech-spec
+          kind: agent
+          profile: architect-default
+          skills: [tech-spec-architect]
+          prompt: |
+            Author the Tech Spec and verifiable acceptance criteria for "{{{{ inputs.feature_brief }}}}".
+            If prior `spec-critic` findings exist, inspect the previous draft in `artifacts/tech-spec/` and address every single finding.
+          outputs:
+            - name: tech_spec
+              path: "artifacts/tech-spec/tech-spec.md"
+            - name: acceptance_criteria
+              path: "artifacts/tech-spec/acceptance-criteria.json"
+          budget:
+            max_turns: 20
+            timeout: 12m
+      sensors:
+        - id: check-spec-json
+          kind: command
+          run: "helium check json artifacts/tech-spec/acceptance-criteria.json"
+        - id: spec-critic
+          kind: agent
+          profile: evaluator-strict
+          skills: [spec-critic]
+          prompt: |
+            Independently audit the Tech Spec and acceptance criteria in read-only mode.
+          inputs:
+            - "artifacts/tech-spec/tech-spec.md"
+            - "artifacts/tech-spec/acceptance-criteria.json"
+          outputs:
+            - name: spec_audit
+              path: "artifacts/tech-spec/spec-audit.json"
+          budget:
+            max_turns: 8
+            timeout: 4m
     human_gate:
       enabled: true
       summary: "Approve technical design, acceptance criteria, and independent spec audit."
@@ -224,6 +233,8 @@ stages:
     name: Independent Code Review
     guides:
       - path: "artifacts/intent/intent.md"
+      - path: "reviews/intent-capture/decision.json"
+        optional: true
       - path: "artifacts/tech-spec/tech-spec.md"
       - path: "artifacts/tech-spec/acceptance-criteria.json"
     steps:

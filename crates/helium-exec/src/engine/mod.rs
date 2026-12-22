@@ -306,15 +306,94 @@ impl Engine {
         state.status = RunStatus::Running;
         state.last_error = None;
         state.updated_at = Utc::now();
+        let retry_note = state
+            .current_stage_id
+            .as_ref()
+            .and_then(|sid| state.last_feedback.get(sid))
+            .cloned();
         store.save_state(&state, &masker)?;
         store.append_event(
             RunEvent::RunResumed {
                 from_stage: state.current_stage_id.clone(),
+                note: retry_note,
             },
             &masker,
         )?;
 
         self.drive_run(workdir, &store, &wf, state, &resolved.values, &masker)
+    }
+
+    /// Prepares a failed or pending run for retry, optionally injecting human guidance
+    /// into `last_feedback` for the active stage before `resume_run` executes.
+    pub fn prepare_retry_run(
+        &self,
+        workdir: &Path,
+        run_id: &str,
+        guidance: Option<String>,
+    ) -> Result<RunState, ExecError> {
+        let store = RunStore::open(workdir, run_id)?;
+        let mut state = store.load_state()?;
+        let wf = store.load_workflow_snapshot()?;
+
+        match state.status {
+            RunStatus::Failed | RunStatus::Pending => {}
+            other => {
+                return Err(ExecError::InvalidState(format!(
+                    "run '{run_id}' cannot be retried from status '{other:?}'"
+                )));
+            }
+        }
+
+        let resolved = resolve_inputs(&wf, &state.inputs_masked)?;
+        let masker = SecretMasker::new(resolved.secret_literals.clone());
+
+        if let Some(note) = guidance
+            .map(|g| g.trim().to_string())
+            .filter(|g| !g.is_empty())
+        {
+            if let Some(stage_id) = state.current_stage_id.clone() {
+                state.last_feedback.insert(stage_id, note);
+            }
+        }
+
+        state.status = RunStatus::Pending;
+        state.last_error = None;
+        state.updated_at = Utc::now();
+        store.save_state(&state, &masker)?;
+        Ok(state)
+    }
+
+    /// Cleanly marks an active, paused, or failed run as aborted so the user can close it out.
+    pub fn abort_run(
+        &self,
+        workdir: &Path,
+        run_id: &str,
+        reason: Option<String>,
+    ) -> Result<RunState, ExecError> {
+        let store = RunStore::open(workdir, run_id)?;
+        let mut state = store.load_state()?;
+        if matches!(state.status, RunStatus::Completed | RunStatus::Aborted) {
+            return Err(ExecError::InvalidState(format!(
+                "run '{run_id}' is already {:?}",
+                state.status
+            )));
+        }
+
+        let masker = SecretMasker::default();
+        let cleaned_reason = reason
+            .map(|r| r.trim().to_string())
+            .filter(|r| !r.is_empty());
+        state.status = RunStatus::Aborted;
+        state.pending_human_gate = None;
+        state.updated_at = Utc::now();
+        store.append_event(
+            RunEvent::RunAborted {
+                reason: cleaned_reason,
+            },
+            &masker,
+        )?;
+        store.save_state(&state, &masker)?;
+        Ok(state)
     }
 
     pub fn record_human_decision(

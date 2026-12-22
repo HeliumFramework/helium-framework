@@ -1,7 +1,9 @@
-use crate::sandbox::{CommandRequest, SandboxError, SandboxProvider};
-use helium_core::SensorReport;
+use crate::agent_trace::{parse_codex_jsonl_trace_line, TraceContext};
+use crate::sandbox::{CommandRequest, OutputLineCallback, SandboxError, SandboxProvider};
+use helium_core::{SensorReport, TraceEntry, TraceKind};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::fmt;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -214,6 +216,31 @@ impl AgentResponse {
     }
 }
 
+/// Sink that receives structured verbose trace entries emitted while an agent runs.
+#[derive(Clone)]
+pub struct TraceSink {
+    inner: Arc<dyn Fn(TraceEntry) + Send + Sync>,
+}
+
+impl TraceSink {
+    pub fn new<F>(f: F) -> Self
+    where
+        F: Fn(TraceEntry) + Send + Sync + 'static,
+    {
+        Self { inner: Arc::new(f) }
+    }
+
+    pub fn emit(&self, entry: TraceEntry) {
+        (self.inner)(entry);
+    }
+}
+
+impl fmt::Debug for TraceSink {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("TraceSink(..)")
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct AgentInvocationContext {
     pub adapter: String,
@@ -222,6 +249,7 @@ pub struct AgentInvocationContext {
     pub working_dir: PathBuf,
     pub env: BTreeMap<String, String>,
     pub timeout: Duration,
+    pub trace_sink: Option<TraceSink>,
 }
 
 #[derive(Debug, Clone)]
@@ -307,13 +335,42 @@ impl AgentAdapter for ProcessAgentAdapter {
             AGENT_PROTOCOL_VERSION.to_string(),
         );
 
-        let out = self.sandbox.execute(&CommandRequest::portable_shell(
-            command,
-            ctx.working_dir.clone(),
-            env,
-            Some(payload),
-            ctx.timeout,
-        ))?;
+        let line_cb = ctx
+            .trace_sink
+            .clone()
+            .map(|sink| -> Arc<OutputLineCallback> {
+                let trace_ctx = TraceContext {
+                    run_id: request.run_id.clone(),
+                    stage_id: request.stage_id.clone(),
+                    step_id: request.step_id.clone(),
+                    attempt: request.stage_attempt,
+                };
+                Arc::new(move |line: &str, is_stderr: bool| {
+                    let trimmed = line.trim();
+                    if trimmed.is_empty() {
+                        return;
+                    }
+                    if is_stderr {
+                        sink.emit(trace_ctx.entry(
+                            TraceKind::Stderr,
+                            "Agent stderr",
+                            Some(trimmed.to_string()),
+                            None,
+                        ));
+                    }
+                })
+            });
+
+        let out = self.sandbox.execute_with_stream(
+            &CommandRequest::portable_shell(
+                command,
+                ctx.working_dir.clone(),
+                env,
+                Some(payload),
+                ctx.timeout,
+            ),
+            line_cb,
+        )?;
 
         let response = parse_agent_stdout(request.role, &out.stdout, &out.stderr, out.exit_code);
         Ok(AgentExecutionResult {
@@ -376,47 +433,57 @@ impl AgentAdapter for CodexCliAdapter {
             AgentRole::Step => "workspace-write",
         });
 
-        let mut args = vec![
-            "exec".to_string(),
-            "--ephemeral".to_string(),
-            "--skip-git-repo-check".to_string(),
-            "--color".to_string(),
-            "never".to_string(),
-            "--json".to_string(),
-            "-s".to_string(),
-            sandbox_mode.to_string(),
-            "-C".to_string(),
-            ctx.working_dir.display().to_string(),
-            "--output-schema".to_string(),
-            schema_path.display().to_string(),
-            "-o".to_string(),
-            last_msg_path.display().to_string(),
-        ];
-
-        if let Some(model) = request
-            .profile
-            .model
-            .as_deref()
-            .filter(|m| !m.trim().is_empty())
-        {
-            args.push("-m".to_string());
-            args.push(model.to_string());
-        }
-
-        // Read full structured prompt from stdin
-        args.push("-".to_string());
+        let args = build_codex_exec_args(
+            sandbox_mode,
+            &ctx.working_dir,
+            &schema_path,
+            &last_msg_path,
+            request.profile.model.as_deref(),
+        );
 
         let prompt = render_codex_prompt(request);
 
+        let line_cb = ctx
+            .trace_sink
+            .clone()
+            .map(|sink| -> Arc<OutputLineCallback> {
+                let trace_ctx = TraceContext {
+                    run_id: request.run_id.clone(),
+                    stage_id: request.stage_id.clone(),
+                    step_id: request.step_id.clone(),
+                    attempt: request.stage_attempt,
+                };
+                Arc::new(move |line: &str, is_stderr: bool| {
+                    if is_stderr {
+                        let trimmed = line.trim();
+                        if !trimmed.is_empty() {
+                            sink.emit(trace_ctx.entry(
+                                TraceKind::Stderr,
+                                "Codex stderr",
+                                Some(trimmed.to_string()),
+                                None,
+                            ));
+                        }
+                        return;
+                    }
+                    if let Some(entry) = parse_codex_jsonl_trace_line(&trace_ctx, line) {
+                        sink.emit(entry);
+                    }
+                })
+            });
+
         // Execute codex directly via argv (zero shell escaping or OS shell dependency)
-        let out = self.sandbox.execute(&CommandRequest::argv(
-            codex_bin,
-            args,
-            ctx.working_dir.clone(),
-            ctx.env.clone(),
-            Some(prompt),
-            ctx.timeout,
-        ))?;
+        let out = self.sandbox.execute_with_stream(
+            &CommandRequest::argv(
+                codex_bin,
+                args,
+                ctx.working_dir.clone(),
+                ctx.env.clone(),
+                Some(prompt),
+                ctx.timeout,
+            ),
+            line_cb,
+        )?;
 
         let usage = extract_codex_jsonl_usage(&out.stdout);
         let raw_msg = fs::read_to_string(&last_msg_path).unwrap_or_default();
@@ -466,6 +533,42 @@ impl AgentAdapter for CodexCliAdapter {
             duration_ms: out.duration_ms,
         })
     }
+}
+
+fn build_codex_exec_args(
+    sandbox_mode: &str,
+    working_dir: &std::path::Path,
+    schema_path: &std::path::Path,
+    last_msg_path: &std::path::Path,
+    model: Option<&str>,
+) -> Vec<String> {
+    let mut args = vec![
+        "exec".to_string(),
+        "--ephemeral".to_string(),
+        "--skip-git-repo-check".to_string(),
+        "--color".to_string(),
+        "never".to_string(),
+        "--json".to_string(),
+        "-c".to_string(),
+        "approval_policy=\"never\"".to_string(),
+        "-s".to_string(),
+        sandbox_mode.to_string(),
+        "-C".to_string(),
+        working_dir.display().to_string(),
+        "--output-schema".to_string(),
+        schema_path.display().to_string(),
+        "-o".to_string(),
+        last_msg_path.display().to_string(),
+    ];
+
+    if let Some(m) = model.filter(|m| !m.trim().is_empty()) {
+        args.push("-m".to_string());
+        args.push(m.to_string());
+    }
+
+    // Read full structured prompt from stdin
+    args.push("-".to_string());
+    args
 }
 
 pub fn render_codex_prompt(request: &AgentRequest) -> String {
@@ -724,6 +827,23 @@ mod tests {
             schema["properties"]["outputs"]["items"]["additionalProperties"],
             false
         );
+    }
+
+    #[test]
+    fn codex_exec_args_disable_interactive_approval_prompts() {
+        let args = build_codex_exec_args(
+            "read-only",
+            std::path::Path::new("/repo"),
+            std::path::Path::new("/tmp/schema.json"),
+            std::path::Path::new("/tmp/last.json"),
+            Some("gpt-5"),
+        );
+        let cfg_pos = args
+            .iter()
+            .position(|a| a == "-c")
+            .expect("-c flag present");
+        assert_eq!(args[cfg_pos + 1], "approval_policy=\"never\"");
+        assert_eq!(args.last().map(String::as_str), Some("-"));
     }
 
     #[test]

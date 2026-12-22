@@ -5,10 +5,12 @@ use super::helpers::{
     build_command_request, build_mcp_request, build_step_env, preview_text, resolve_existing_path,
 };
 use super::{Engine, ExecError, LoopContext, StageContext};
-use crate::agent::{AgentInvocationContext, AgentRole};
+use crate::agent::{AgentInvocationContext, AgentRole, TraceSink};
+use crate::agent_trace::TraceContext;
 use crate::mcp::invoke_mcp_tool;
 use helium_core::{
     parse_duration_str, render_template, RunEvent, StepKind, StepOutcomeSummary, StepSpec,
+    TraceKind,
 };
 use helium_store::{RunStore, SecretMasker};
 use std::path::Path;
@@ -65,9 +67,33 @@ impl Engine {
             .unwrap_or(stage_ctx.default_timeout);
 
         let req = build_command_request(step, workdir, env, stage_ctx, timeout);
+        let trace_ctx = TraceContext {
+            run_id: store.run_id().to_string(),
+            stage_id: stage_ctx.stage.id.clone(),
+            step_id: step.id.clone(),
+            attempt: stage_ctx.attempt,
+        };
+        let _ = store.append_trace(
+            &trace_ctx.entry(
+                TraceKind::Command,
+                req.spec.display_command(),
+                None,
+                Some("running".to_string()),
+            ),
+            &step_masker,
+        );
 
         let out = stage_ctx.command_sandbox.execute(&req)?;
         let passed = step.expect_exit.matches(out.exit_code);
+        let _ = store.append_trace(
+            &trace_ctx.entry(
+                TraceKind::Command,
+                req.spec.display_command(),
+                preview_text(&out.stdout).or_else(|| preview_text(&out.stderr)),
+                Some(format!("exit {}", out.exit_code)),
+            ),
+            &step_masker,
+        );
 
         store.append_event(
             RunEvent::StepFinished {
@@ -153,6 +179,25 @@ impl Engine {
             AgentRole::Step,
         )?;
 
+        let trace_store = store.clone();
+        let trace_masker = step_masker.clone();
+        let trace_sink = TraceSink::new(move |entry| {
+            let _ = trace_store.append_trace(&entry, &trace_masker);
+        });
+
+        let trace_ctx = TraceContext {
+            run_id: store.run_id().to_string(),
+            stage_id: stage_ctx.stage.id.clone(),
+            step_id: step.id.clone(),
+            attempt: stage_ctx.attempt,
+        };
+        trace_sink.emit(trace_ctx.entry(
+            TraceKind::Status,
+            format!("Starting agent step '{}'", step.id),
+            profile.model.as_ref().map(|m| format!("model: {m}")),
+            Some("running".to_string()),
+        ));
+
         let ctx = AgentInvocationContext {
             adapter: profile.adapter.clone(),
             command: profile.command.clone(),
@@ -160,6 +205,7 @@ impl Engine {
             working_dir: workdir.to_path_buf(),
             env,
             timeout,
+            trace_sink: Some(trace_sink),
         };
 
         let result = self.agent_adapter.invoke(&request, &ctx)?;

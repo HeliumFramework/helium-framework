@@ -6,10 +6,11 @@ use super::helpers::{
     preview_text, resolve_existing_path,
 };
 use super::{Engine, ExecError, LoopContext, StageContext};
-use crate::agent::{AgentInvocationContext, AgentRole};
+use crate::agent::{AgentInvocationContext, AgentRole, TraceSink};
+use crate::agent_trace::TraceContext;
 use crate::mcp::invoke_mcp_tool;
 use helium_core::{
-    parse_duration_str, render_template, RunEvent, SensorReport, StepKind, StepSpec,
+    parse_duration_str, render_template, RunEvent, SensorReport, StepKind, StepSpec, TraceKind,
 };
 use helium_store::{RunStore, SecretMasker};
 use std::path::Path;
@@ -171,6 +172,25 @@ impl Engine {
             AgentRole::Sensor,
         )?;
 
+        let trace_store = store.clone();
+        let trace_masker = sensor_masker.clone();
+        let trace_sink = TraceSink::new(move |entry| {
+            let _ = trace_store.append_trace(&entry, &trace_masker);
+        });
+
+        let trace_ctx = TraceContext {
+            run_id: store.run_id().to_string(),
+            stage_id: stage_ctx.stage.id.clone(),
+            step_id: sensor.id.clone(),
+            attempt: stage_ctx.attempt,
+        };
+        trace_sink.emit(trace_ctx.entry(
+            TraceKind::Status,
+            format!("Starting evaluator sensor '{}'", sensor.id),
+            profile.model.as_ref().map(|m| format!("model: {m}")),
+            Some("running".to_string()),
+        ));
+
         let ctx = AgentInvocationContext {
             adapter: profile.adapter.clone(),
             command: profile.command.clone(),
@@ -178,6 +198,7 @@ impl Engine {
             working_dir: workdir.to_path_buf(),
             env,
             timeout,
+            trace_sink: Some(trace_sink),
         };
 
         let result = self.agent_adapter.invoke(&request, &ctx)?;

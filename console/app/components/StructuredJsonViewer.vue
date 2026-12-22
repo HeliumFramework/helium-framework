@@ -1,0 +1,169 @@
+<script setup lang="ts">
+const props = defineProps<{
+  path: string
+  content: string
+}>()
+
+const parsed = computed<Record<string, any> | null>(() => {
+  try {
+    const val = JSON.parse(props.content)
+    return val && typeof val === 'object' ? val : null
+  } catch {
+    return null
+  }
+})
+
+const mode = computed<'criteria' | 'audit' | 'questions' | 'decision' | 'raw'>(() => {
+  const obj = parsed.value
+  if (!obj) return 'raw'
+  if (Array.isArray(obj.criteria)) return 'criteria'
+  if ((typeof obj.status === 'string' || typeof obj.verdict === 'string') && (Array.isArray(obj.findings) || Array.isArray(obj.blockers))) {
+    return 'audit'
+  }
+  if (Array.isArray(obj.questions)) return 'questions'
+  if (obj.decision && obj.stage_id) return 'decision'
+  return 'raw'
+})
+
+const auditPassed = computed(() => {
+  const s = String(parsed.value?.status || parsed.value?.verdict || '').toLowerCase()
+  return s === 'pass' || s === 'approve' || s === 'approved'
+})
+
+const auditFindings = computed<string[]>(() => {
+  const raw = parsed.value?.findings || parsed.value?.blockers || []
+  if (!Array.isArray(raw)) return []
+  return raw.map((item: unknown) => {
+    if (typeof item === 'string') return item
+    if (item && typeof item === 'object') {
+      const rec = item as Record<string, unknown>
+      return String(rec.message || rec.issue || JSON.stringify(item))
+    }
+    return String(item)
+  })
+})
+
+const prettyJson = computed(() => {
+  if (!parsed.value) return props.content
+  return JSON.stringify(parsed.value, null, 2)
+})
+</script>
+
+<template>
+  <!-- Acceptance Criteria -->
+  <div v-if="mode === 'criteria' && parsed" class="space-y-3">
+    <div class="flex items-center justify-between">
+      <h3 class="text-base font-bold text-highlighted">
+        Acceptance Criteria
+      </h3>
+      <UBadge color="primary" variant="subtle">
+        {{ parsed.criteria.length }} criteria
+      </UBadge>
+    </div>
+
+    <div
+      v-for="(item, idx) in parsed.criteria"
+      :key="idx"
+      class="rounded-lg border border-default bg-elevated/40 p-3.5 space-y-2"
+    >
+      <div class="flex items-start gap-2.5">
+        <UBadge color="primary" variant="soft" class="font-mono shrink-0">
+          {{ item.id || `AC-${idx + 1}` }}
+        </UBadge>
+        <p class="text-sm font-medium text-highlighted leading-snug">
+          {{ item.description }}
+        </p>
+      </div>
+      <div v-if="item.verification" class="rounded-md bg-muted/40 border border-default px-3 py-2 text-xs text-toned">
+        <span class="block text-[10px] font-bold uppercase tracking-wider text-muted mb-1">Verification Method</span>
+        <span class="font-mono break-words">{{ item.verification }}</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Independent Spec Audit -->
+  <div v-else-if="mode === 'audit' && parsed" class="space-y-4">
+    <UAlert
+      :color="auditPassed ? 'success' : 'error'"
+      variant="subtle"
+      :icon="auditPassed ? 'i-lucide-shield-check' : 'i-lucide-shield-alert'"
+      :title="`Independent Spec Audit: ${String(parsed.status || parsed.verdict).toUpperCase()}`"
+      :description="parsed.summary || ''"
+    />
+
+    <div v-if="auditFindings.length" class="space-y-2">
+      <h4 class="text-xs font-bold uppercase tracking-wider text-muted">
+        Findings ({{ auditFindings.length }})
+      </h4>
+      <div
+        v-for="(finding, idx) in auditFindings"
+        :key="idx"
+        class="rounded-lg border border-error/40 bg-error/5 px-3.5 py-2.5 text-sm text-highlighted"
+      >
+        {{ finding }}
+      </div>
+    </div>
+
+    <UAlert
+      v-else
+      color="success"
+      variant="soft"
+      icon="i-lucide-check-circle-2"
+      title="No blocking findings reported"
+    />
+  </div>
+
+  <!-- Questions Preview -->
+  <div v-else-if="mode === 'questions' && parsed" class="space-y-3">
+    <UAlert
+      v-if="parsed.ready_for_approval"
+      color="success"
+      variant="subtle"
+      icon="i-lucide-check-circle-2"
+      title="Clarification complete (ready_for_approval: true)"
+    />
+
+    <div
+      v-for="(q, idx) in parsed.questions"
+      :key="idx"
+      class="rounded-lg border border-default bg-elevated/40 p-3.5 space-y-2"
+    >
+      <div class="flex items-start gap-2">
+        <UBadge color="primary" variant="soft" class="font-mono shrink-0">
+          {{ q.id || `Q${idx + 1}` }}
+        </UBadge>
+        <p class="text-sm font-semibold text-highlighted">
+          {{ q.question }}
+        </p>
+      </div>
+      <p v-if="q.impact" class="text-xs text-muted">
+        <strong>Impact:</strong> {{ q.impact }}
+      </p>
+      <div v-if="q.recommended" class="text-xs text-success bg-success/10 border border-success/30 rounded-md px-2.5 py-1.5">
+        <strong>Recommended:</strong> {{ q.recommended }}
+      </div>
+    </div>
+
+    <p v-if="!parsed.questions.length" class="text-sm text-muted">
+      No pending questions in this artifact.
+    </p>
+  </div>
+
+  <!-- Human Decision -->
+  <div v-else-if="mode === 'decision' && parsed" class="space-y-4">
+    <UAlert
+      :color="String(parsed.decision).toLowerCase() === 'approve' ? 'success' : 'warning'"
+      variant="subtle"
+      icon="i-lucide-user-check"
+      :title="`Human Decision: ${String(parsed.decision).toUpperCase()} (${parsed.stage_id} · attempt ${parsed.attempt})`"
+      :description="parsed.decided_at || ''"
+    />
+    <MarkdownViewer v-if="parsed.comment" :content="String(parsed.comment)" />
+    <p v-else class="text-sm text-muted">
+      No review comment recorded.
+    </p>
+  </div>
+
+  <!-- Generic Pretty JSON -->
+  <pre v-else class="rounded-lg border border-default bg-elevated p-4 text-xs font-mono overflow-x-auto whitespace-pre-wrap break-words text-highlighted">{{ prettyJson }}</pre>
+</template>

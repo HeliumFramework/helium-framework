@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 pub struct QuestionItem {
     pub id: String,
     pub question: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub impact: Option<String>,
     #[serde(default)]
     pub options: Vec<String>,
     #[serde(default)]
@@ -31,12 +33,12 @@ pub struct PendingQuestionsView {
 
 /// Discover a valid ADR-007 `questions.json` artifact for the active pending human gate.
 ///
-/// Resolution priority:
+/// Resolution priority (strictly scoped to the active pending stage):
 /// 1. Review artifacts explicitly declared on the pending stage's `human_gate` whose filename
-///    ends with `questions.json`.
-/// 2. `artifacts/<pending_stage_id>/questions.json` inside the run directory.
-/// 3. `artifacts/intent/questions.json` inside the run directory.
-/// 4. Any discovered artifact path ending with `questions.json` (sorted deterministically).
+///    matches `questions.json` or `*-questions.json`.
+/// 2. `artifacts/<pending_stage_id>/questions.json` and `open-questions.json`.
+/// 3. `artifacts/intent/questions.json` when the pending stage is an intent stage.
+/// 4. Any discovered artifact under `artifacts/<pending_stage_id>/` matching `questions.json`.
 pub fn find_pending_questions(
     workdir: &Path,
     store: &RunStore,
@@ -67,13 +69,22 @@ pub fn find_pending_questions(
     );
     push_unique(
         &mut candidates,
-        "artifacts/intent/questions.json".to_string(),
+        format!("artifacts/{}/open-questions.json", gate.stage_id),
     );
 
-    for art in discovered_artifacts {
-        if is_questions_artifact(art) {
-            push_unique(&mut candidates, art.clone());
-        }
+    if gate.stage_id.to_ascii_lowercase().contains("intent") {
+        push_unique(
+            &mut candidates,
+            "artifacts/intent/questions.json".to_string(),
+        );
+    }
+
+    let stage_prefix = format!("artifacts/{}/", gate.stage_id);
+    for art in discovered_artifacts
+        .iter()
+        .filter(|a| a.starts_with(&stage_prefix) && is_questions_artifact(a))
+    {
+        push_unique(&mut candidates, art.clone());
     }
 
     for rel in candidates {

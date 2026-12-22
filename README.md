@@ -20,6 +20,7 @@ helium-framework/
   schemas/
     workflow.v1.schema.json     # JSON Schema oficial (v1alpha1)
   skills/                       # Catálogo declarativo de 8 skills iniciais (`agentskills.io`, fora do motor Rust)
+  console/                      # Console de revisão SDD em Nuxt 4 + Nuxt UI v4 (SPA/PWA embutida via `rust-embed`)
   crates/
     helium-core/                # Modelo de domínio, parser YAML/JSON, validador, tipos de estado
     helium-store/               # Persistência durável (.helium/runs), events.jsonl, state.json, review bundles
@@ -33,7 +34,7 @@ helium-framework/
     ARCHITECTURE.md             # Especificação completa da arquitetura
     estado-da-arte-harness-engineering.md
     estado-da-arte-skills-agenticas.md
-    adr/                        # Registros de decisão arquitetural (ADR-001 a ADR-007)
+    adr/                        # Registros de decisão arquitetural (ADR-001 a ADR-009)
     artigos/                    # 14 referências de Harness Engineering na íntegra
     artigos-skills/             # 23 referências de Skills Agênticas na íntegra
     examples/                   # Fluxos declarativos, adaptador de referência e perfis Codex CLI

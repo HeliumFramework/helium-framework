@@ -112,6 +112,8 @@ pub enum RunEvent {
     },
     RunResumed {
         from_stage: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
     },
     StageStarted {
         stage_id: String,
@@ -190,4 +192,30 @@ pub enum RunEvent {
     RunAborted {
         reason: Option<String>,
     },
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum TraceKind {
+    Reasoning,
+    Command,
+    FileChange,
+    Message,
+    Status,
+    Stderr,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TraceEntry {
+    pub timestamp: DateTime<Utc>,
+    pub run_id: String,
+    pub stage_id: String,
+    pub step_id: String,
+    pub attempt: u32,
+    pub kind: TraceKind,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
 }

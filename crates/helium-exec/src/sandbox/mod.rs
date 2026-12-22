@@ -2,10 +2,11 @@ use deno_task_shell::{KillSignal, ShellState, SignalKind};
 use helium_core::{ContainerSandboxConfig, ShellMode};
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 use thiserror::Error;
@@ -136,8 +137,30 @@ pub struct CommandOutput {
     pub duration_ms: u64,
 }
 
+/// Callback invoked with each completed output line as it arrives (`line`, `is_stderr`).
+pub type OutputLineCallback = dyn Fn(&str, bool) + Send + Sync;
+
 pub trait SandboxProvider: Send + Sync {
     fn execute(&self, req: &CommandRequest) -> Result<CommandOutput, SandboxError>;
+
+    /// Executes a command while optionally streaming completed `stdout`/`stderr` lines
+    /// to `on_line` as they arrive.
+    fn execute_with_stream(
+        &self,
+        req: &CommandRequest,
+        on_line: Option<Arc<OutputLineCallback>>,
+    ) -> Result<CommandOutput, SandboxError> {
+        let out = self.execute(req)?;
+        if let Some(cb) = on_line {
+            for line in out.stdout.lines() {
+                cb(line, false);
+            }
+            for line in out.stderr.lines() {
+                cb(line, true);
+            }
+        }
+        Ok(out)
+    }
 }
 
 #[derive(Debug, Default, Clone)]
@@ -145,20 +168,39 @@ pub struct LocalProcessSandbox;
 
 impl SandboxProvider for LocalProcessSandbox {
     fn execute(&self, req: &CommandRequest) -> Result<CommandOutput, SandboxError> {
+        self.execute_with_stream(req, None)
+    }
+
+    fn execute_with_stream(
+        &self,
+        req: &CommandRequest,
+        on_line: Option<Arc<OutputLineCallback>>,
+    ) -> Result<CommandOutput, SandboxError> {
         match &req.spec {
             CommandSpec::Shell {
                 script,
                 shell: ShellMode::Portable,
-            } => execute_portable_shell(script, req),
+            } => {
+                let out = execute_portable_shell(script, req)?;
+                if let Some(cb) = on_line {
+                    for line in out.stdout.lines() {
+                        cb(line, false);
+                    }
+                    for line in out.stderr.lines() {
+                        cb(line, true);
+                    }
+                }
+                Ok(out)
+            }
             CommandSpec::Shell { script, shell } => {
                 let cmd = build_explicit_host_shell_command(script, *shell);
-                execute_os_command(cmd, &req.spec.display_command(), req)
+                execute_os_command_streaming(cmd, &req.spec.display_command(), req, on_line)
             }
             CommandSpec::Argv { program, args } => {
                 let resolved = resolve_program_in_env_path(program, &req.working_dir, &req.env);
                 let mut cmd = Command::new(resolved);
                 cmd.args(args);
-                execute_os_command(cmd, &req.spec.display_command(), req)
+                execute_os_command_streaming(cmd, &req.spec.display_command(), req, on_line)
             }
         }
     }
@@ -463,9 +505,18 @@ fn execute_portable_shell_inner(
 }
 
 fn execute_os_command(
+    cmd: Command,
+    display_command: &str,
+    req: &CommandRequest,
+) -> Result<CommandOutput, SandboxError> {
+    execute_os_command_streaming(cmd, display_command, req, None)
+}
+
+fn execute_os_command_streaming(
     mut cmd: Command,
     display_command: &str,
     req: &CommandRequest,
+    on_line: Option<Arc<OutputLineCallback>>,
 ) -> Result<CommandOutput, SandboxError> {
     let start = Instant::now();
     cmd.current_dir(&req.working_dir)
@@ -499,24 +550,13 @@ fn execute_os_command(
         None
     };
 
-    let mut stdout_pipe = child.stdout.take();
-    let mut stderr_pipe = child.stderr.take();
+    let stdout_pipe = child.stdout.take();
+    let stderr_pipe = child.stderr.take();
+    let stdout_cb = on_line.clone();
+    let stderr_cb = on_line;
 
-    let stdout_handle = thread::spawn(move || {
-        let mut buf = Vec::new();
-        if let Some(ref mut pipe) = stdout_pipe {
-            let _ = pipe.read_to_end(&mut buf);
-        }
-        String::from_utf8_lossy(&buf).to_string()
-    });
-
-    let stderr_handle = thread::spawn(move || {
-        let mut buf = Vec::new();
-        if let Some(ref mut pipe) = stderr_pipe {
-            let _ = pipe.read_to_end(&mut buf);
-        }
-        String::from_utf8_lossy(&buf).to_string()
-    });
+    let stdout_handle = thread::spawn(move || drain_pipe_lines(stdout_pipe, false, stdout_cb));
+    let stderr_handle = thread::spawn(move || drain_pipe_lines(stderr_pipe, true, stderr_cb));
 
     let status = loop {
         match child.try_wait() {
@@ -559,6 +599,35 @@ fn execute_os_command(
         stderr,
         duration_ms: start.elapsed().as_millis() as u64,
     })
+}
+
+fn drain_pipe_lines<R: std::io::Read>(
+    pipe: Option<R>,
+    is_stderr: bool,
+    on_line: Option<Arc<OutputLineCallback>>,
+) -> String {
+    let Some(pipe) = pipe else {
+        return String::new();
+    };
+    let mut reader = BufReader::new(pipe);
+    let mut full = String::new();
+    let mut raw_line = Vec::new();
+    loop {
+        raw_line.clear();
+        let Ok(n) = reader.read_until(b'\n', &mut raw_line) else {
+            break;
+        };
+        if n == 0 {
+            break;
+        }
+        let text = String::from_utf8_lossy(&raw_line);
+        full.push_str(&text);
+        if let Some(ref cb) = on_line {
+            let trimmed = text.trim_end_matches(&['\r', '\n'][..]);
+            cb(trimmed, is_stderr);
+        }
+    }
+    full
 }
 
 fn absolutize_dir(dir: &Path) -> PathBuf {

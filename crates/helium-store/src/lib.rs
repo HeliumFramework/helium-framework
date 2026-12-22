@@ -1,7 +1,7 @@
 use chrono::Utc;
 use helium_core::{
     parse_workflow_file, EventEnvelope, HumanDecision, RunEvent, RunState, SensorReport,
-    StepOutcomeSummary, Workflow,
+    StepOutcomeSummary, TraceEntry, Workflow,
 };
 use std::fs::{self, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
@@ -176,6 +176,10 @@ impl RunStore {
         self.run_dir.join("events.jsonl")
     }
 
+    pub fn trace_path(&self) -> PathBuf {
+        self.run_dir.join("trace.jsonl")
+    }
+
     pub fn workflow_snapshot_path(&self) -> PathBuf {
         self.run_dir.join("workflow.snapshot.yaml")
     }
@@ -297,6 +301,63 @@ impl RunStore {
             }
         }
         Ok(events)
+    }
+
+    pub fn append_trace(
+        &self,
+        entry: &TraceEntry,
+        masker: &SecretMasker,
+    ) -> Result<(), StoreError> {
+        let path = self.trace_path();
+        let line = masker.mask(&serde_json::to_string(entry)?);
+        let mut file = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+            .map_err(|source| StoreError::Io {
+                path: path.display().to_string(),
+                source,
+            })?;
+        writeln!(file, "{line}").map_err(|source| StoreError::Io {
+            path: path.display().to_string(),
+            source,
+        })?;
+        file.flush().map_err(|source| StoreError::Io {
+            path: path.display().to_string(),
+            source,
+        })?;
+        Ok(())
+    }
+
+    /// Reads trace entries starting at 0-based `after` cursor, returning `(new_entries, next_cursor)`.
+    pub fn read_trace_after(&self, after: usize) -> Result<(Vec<TraceEntry>, usize), StoreError> {
+        let path = self.trace_path();
+        if !path.exists() {
+            return Ok((Vec::new(), 0));
+        }
+        let file = fs::File::open(&path).map_err(|source| StoreError::Io {
+            path: path.display().to_string(),
+            source,
+        })?;
+        let reader = BufReader::new(file);
+        let mut entries = Vec::new();
+        let mut total = 0usize;
+        for line in reader.lines() {
+            let line = line.map_err(|source| StoreError::Io {
+                path: path.display().to_string(),
+                source,
+            })?;
+            if line.trim().is_empty() {
+                continue;
+            }
+            if total >= after {
+                if let Ok(parsed) = serde_json::from_str::<TraceEntry>(&line) {
+                    entries.push(parsed);
+                }
+            }
+            total += 1;
+        }
+        Ok((entries, total))
     }
 
     pub fn write_review_bundle(
@@ -543,5 +604,67 @@ mod tests {
             );
             assert!(content.contains(REDACTED));
         }
+    }
+
+    #[test]
+    fn masks_secrets_and_paginates_trace_entries() {
+        let tmp = tempdir().unwrap();
+        let secret = "ghp_super_secret_trace_12345";
+        let masker = SecretMasker::new(vec![secret.to_string()]);
+        let now = Utc::now();
+        let state = RunState {
+            run_id: "run-trace".to_string(),
+            workflow_name: "demo".to_string(),
+            workflow_file: "wf.yaml".to_string(),
+            status: RunStatus::Running,
+            current_stage_index: 0,
+            current_stage_id: Some("s1".to_string()),
+            stage_attempts: BTreeMap::new(),
+            completed_stages: Vec::new(),
+            inputs_masked: BTreeMap::new(),
+            pending_human_gate: None,
+            last_feedback: BTreeMap::new(),
+            last_error: None,
+            created_at: now,
+            updated_at: now,
+        };
+        let store =
+            RunStore::create(tmp.path(), "run-trace", "name: demo\n", &state, &masker).unwrap();
+
+        let e1 = TraceEntry {
+            timestamp: now,
+            run_id: "run-trace".to_string(),
+            stage_id: "s1".to_string(),
+            step_id: "a1".to_string(),
+            attempt: 1,
+            kind: helium_core::TraceKind::Command,
+            title: format!("curl -H {secret}"),
+            detail: Some(format!("token={secret}")),
+            status: Some("exit 0".to_string()),
+        };
+        let e2 = TraceEntry {
+            timestamp: now,
+            run_id: "run-trace".to_string(),
+            stage_id: "s1".to_string(),
+            step_id: "a1".to_string(),
+            attempt: 1,
+            kind: helium_core::TraceKind::Reasoning,
+            title: "Reasoning".to_string(),
+            detail: Some("Inspecting files".to_string()),
+            status: None,
+        };
+
+        store.append_trace(&e1, &masker).unwrap();
+        let (first, cursor) = store.read_trace_after(0).unwrap();
+        assert_eq!(cursor, 1);
+        assert_eq!(first.len(), 1);
+        assert!(!first[0].title.contains(secret));
+        assert!(first[0].title.contains(REDACTED));
+
+        store.append_trace(&e2, &masker).unwrap();
+        let (second, cursor2) = store.read_trace_after(cursor).unwrap();
+        assert_eq!(cursor2, 2);
+        assert_eq!(second.len(), 1);
+        assert_eq!(second[0].title, "Reasoning");
     }
 }
