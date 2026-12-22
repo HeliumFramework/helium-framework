@@ -479,60 +479,58 @@ impl Engine {
                 masker,
             ) {
                 Ok(report) => {
-                    if let Some(gate) = &stage.human_gate {
-                        if gate.enabled {
-                            let rendered_artifacts: Vec<String> = gate
-                                .review_artifacts
-                                .iter()
-                                .map(|a| render_template(a, vars))
-                                .collect();
-                            let bundle_path = store.write_review_bundle(
-                                &ReviewBundleInput {
-                                    run_id: &state.run_id,
-                                    workflow_name: &wf.metadata.name,
-                                    stage_id: &stage.id,
-                                    stage_name: &stage.name,
-                                    attempt,
-                                    summary: gate.summary.as_deref(),
-                                    guides: &report.guides,
-                                    steps: &report.steps,
-                                    sensors: &report.sensors,
-                                    review_artifacts: &rendered_artifacts,
-                                    prior_feedback: state
-                                        .last_feedback
-                                        .get(&stage.id)
-                                        .map(String::as_str),
-                                },
-                                masker,
-                            )?;
-
-                            let bundle_rel = bundle_path
-                                .strip_prefix(workdir)
-                                .unwrap_or(&bundle_path)
-                                .to_string_lossy()
-                                .replace('\\', "/");
-
-                            state.status = RunStatus::WaitingHuman;
-                            state.pending_human_gate = Some(PendingGate {
-                                stage_id: stage.id.clone(),
-                                stage_name: stage.name.clone(),
+                    if let Some(gate) = stage.human_gate.as_ref().filter(|g| g.enabled) {
+                        let rendered_artifacts: Vec<String> = gate
+                            .review_artifacts
+                            .iter()
+                            .map(|a| render_template(a, vars))
+                            .collect();
+                        let bundle_path = store.write_review_bundle(
+                            &ReviewBundleInput {
+                                run_id: &state.run_id,
+                                workflow_name: &wf.metadata.name,
+                                stage_id: &stage.id,
+                                stage_name: &stage.name,
                                 attempt,
-                                summary: gate.summary.clone(),
-                                review_bundle_path: bundle_rel.clone(),
-                                review_artifacts: rendered_artifacts,
-                            });
-                            state.updated_at = Utc::now();
-                            store.save_state(&state, masker)?;
-                            store.append_event(
-                                RunEvent::HumanGateOpened {
-                                    stage_id: stage.id.clone(),
-                                    attempt,
-                                    review_bundle_path: bundle_rel,
-                                },
-                                masker,
-                            )?;
-                            return Ok(state);
-                        }
+                                summary: gate.summary.as_deref(),
+                                guides: &report.guides,
+                                steps: &report.steps,
+                                sensors: &report.sensors,
+                                review_artifacts: &rendered_artifacts,
+                                prior_feedback: state
+                                    .last_feedback
+                                    .get(&stage.id)
+                                    .map(String::as_str),
+                            },
+                            masker,
+                        )?;
+
+                        let bundle_rel = bundle_path
+                            .strip_prefix(workdir)
+                            .unwrap_or(&bundle_path)
+                            .to_string_lossy()
+                            .replace('\\', "/");
+
+                        state.status = RunStatus::WaitingHuman;
+                        state.pending_human_gate = Some(PendingGate {
+                            stage_id: stage.id.clone(),
+                            stage_name: stage.name.clone(),
+                            attempt,
+                            summary: gate.summary.clone(),
+                            review_bundle_path: bundle_rel.clone(),
+                            review_artifacts: rendered_artifacts,
+                        });
+                        state.updated_at = Utc::now();
+                        store.save_state(&state, masker)?;
+                        store.append_event(
+                            RunEvent::HumanGateOpened {
+                                stage_id: stage.id.clone(),
+                                attempt,
+                                review_bundle_path: bundle_rel,
+                            },
+                            masker,
+                        )?;
+                        return Ok(state);
                     }
 
                     if !state.completed_stages.contains(&stage.id) {

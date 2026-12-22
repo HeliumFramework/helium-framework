@@ -586,20 +586,23 @@ pub fn extract_codex_jsonl_usage(stdout: &str) -> Option<AgentUsage> {
     let mut saw_usage = false;
 
     for line in stdout.lines().map(str::trim).filter(|l| l.starts_with('{')) {
-        if let Ok(val) = serde_json::from_str::<serde_json::Value>(line) {
-            if val.get("type").and_then(|v| v.as_str()) == Some("turn.completed") {
-                turns = turns.saturating_add(1);
-                if let Some(u) = val.get("usage") {
-                    if let Some(i) = u.get("input_tokens").and_then(|v| v.as_u64()) {
-                        input_tokens = input_tokens.saturating_add(i);
-                        saw_usage = true;
-                    }
-                    if let Some(o) = u.get("output_tokens").and_then(|v| v.as_u64()) {
-                        output_tokens = output_tokens.saturating_add(o);
-                        saw_usage = true;
-                    }
-                }
-            }
+        let Ok(val) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
+        if val.get("type").and_then(|v| v.as_str()) != Some("turn.completed") {
+            continue;
+        }
+        turns = turns.saturating_add(1);
+        let Some(u) = val.get("usage") else {
+            continue;
+        };
+        if let Some(i) = u.get("input_tokens").and_then(|v| v.as_u64()) {
+            input_tokens = input_tokens.saturating_add(i);
+            saw_usage = true;
+        }
+        if let Some(o) = u.get("output_tokens").and_then(|v| v.as_u64()) {
+            output_tokens = output_tokens.saturating_add(o);
+            saw_usage = true;
         }
     }
 

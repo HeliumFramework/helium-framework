@@ -60,61 +60,11 @@ pub fn validate_workflow(wf: &Workflow) -> Result<(), Vec<ValidationError>> {
         ));
     }
 
-    if let Some(defaults) = &wf.defaults {
-        if let Some(sandbox) = &defaults.sandbox {
-            match sandbox.provider.as_str() {
-                "local-process" => {}
-                "container" => match &sandbox.container {
-                    None => {
-                        errors.push(ValidationError::new(
-                            "defaults.sandbox.container",
-                            "container sandbox configuration is required when provider is 'container'",
-                        ));
-                    }
-                    Some(cfg) => {
-                        if cfg.image.trim().is_empty() {
-                            errors.push(ValidationError::new(
-                                "defaults.sandbox.container.image",
-                                "container image cannot be empty",
-                            ));
-                        }
-                        if cfg.workdir.trim().is_empty() {
-                            errors.push(ValidationError::new(
-                                "defaults.sandbox.container.workdir",
-                                "container workdir cannot be empty",
-                            ));
-                        }
-                        if let Some(bin) = &cfg.binary {
-                            if bin.trim().is_empty() {
-                                errors.push(ValidationError::new(
-                                    "defaults.sandbox.container.binary",
-                                    "container binary override cannot be empty",
-                                ));
-                            }
-                        }
-                    }
-                },
-                other => {
-                    errors.push(ValidationError::new(
-                        "defaults.sandbox.provider",
-                        format!(
-                            "unsupported sandbox provider '{other}', supported values are 'local-process' or 'container'"
-                        ),
-                    ));
-                }
-            }
-            if let Some(timeout) = &sandbox.timeout {
-                if parse_duration_str(timeout).is_err() {
-                    errors.push(ValidationError::new(
-                        "defaults.sandbox.timeout",
-                        format!("invalid duration '{timeout}'"),
-                    ));
-                }
-            }
-        }
-        if let Some(agent_default) = &defaults.agent {
-            validate_profile(agent_default, "defaults.agent", &mut errors);
-        }
+    if let Some(sandbox) = wf.defaults.as_ref().and_then(|d| d.sandbox.as_ref()) {
+        validate_sandbox_defaults(sandbox, &mut errors);
+    }
+    if let Some(agent_default) = wf.defaults.as_ref().and_then(|d| d.agent.as_ref()) {
+        validate_profile(agent_default, "defaults.agent", &mut errors);
     }
 
     for (name, server) in &wf.mcp_servers {
@@ -472,14 +422,65 @@ fn validate_step(
         }
     }
 
-    if let Some(budget) = &step.budget {
-        if let Some(t) = &budget.timeout {
-            if parse_duration_str(t).is_err() {
+    if let Some(t) = step.budget.as_ref().and_then(|b| b.timeout.as_deref()) {
+        if parse_duration_str(t).is_err() {
+            errors.push(ValidationError::new(
+                format!("{path}.budget.timeout"),
+                format!("invalid duration '{t}'"),
+            ));
+        }
+    }
+}
+
+fn validate_sandbox_defaults(
+    sandbox: &crate::model::SandboxDefaults,
+    errors: &mut Vec<ValidationError>,
+) {
+    if let Some(timeout) = sandbox.timeout.as_deref() {
+        if parse_duration_str(timeout).is_err() {
+            errors.push(ValidationError::new(
+                "defaults.sandbox.timeout",
+                format!("invalid duration '{timeout}'"),
+            ));
+        }
+    }
+
+    match sandbox.provider.as_str() {
+        "local-process" => {}
+        "container" => {
+            let Some(cfg) = &sandbox.container else {
                 errors.push(ValidationError::new(
-                    format!("{path}.budget.timeout"),
-                    format!("invalid duration '{t}'"),
+                    "defaults.sandbox.container",
+                    "container sandbox configuration is required when provider is 'container'",
+                ));
+                return;
+            };
+            if cfg.image.trim().is_empty() {
+                errors.push(ValidationError::new(
+                    "defaults.sandbox.container.image",
+                    "container image cannot be empty",
                 ));
             }
+            if cfg.workdir.trim().is_empty() {
+                errors.push(ValidationError::new(
+                    "defaults.sandbox.container.workdir",
+                    "container workdir cannot be empty",
+                ));
+            }
+            if cfg.binary.as_deref().is_some_and(|b| b.trim().is_empty()) {
+                errors.push(ValidationError::new(
+                    "defaults.sandbox.container.binary",
+                    "container binary override cannot be empty",
+                ));
+            }
+        }
+        other => {
+            errors.push(ValidationError::new(
+                "defaults.sandbox.provider",
+                format!(
+                    "unsupported sandbox provider '{other}', supported values are 'local-process' or 'container'"
+                ),
+            ));
         }
     }
 }
