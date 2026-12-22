@@ -452,12 +452,15 @@ name = "helium-cli"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "chrono",
  "clap",
  "helium-core",
  "helium-exec",
  "helium-store",
+ "hex",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
  "tokio",
 ]

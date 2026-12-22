@@ -1,7 +1,12 @@
+mod questions;
+#[cfg(test)]
+mod tests;
+
 use anyhow::{Context, Result};
 use helium_core::{HumanDecisionKind, RunStatus};
 use helium_exec::{AgentRuntimeConfig, Engine};
 use helium_store::RunStore;
+use questions::find_pending_questions;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
@@ -12,7 +17,7 @@ use std::sync::Arc;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
-const REVIEW_UI_HTML: &str = include_str!("review_ui.html");
+const REVIEW_UI_HTML: &str = include_str!("../review_ui.html");
 const MAX_REQUEST_BYTES: usize = 1024 * 1024;
 
 #[derive(Clone)]
@@ -170,15 +175,16 @@ fn handle_get_run(workdir: &Path, run_id: &str) -> (u16, &'static str, Vec<u8>) 
         Err(err) => return json_response(500, &serde_json::json!({ "error": err.to_string() })),
     };
     let events = store.read_events().unwrap_or_default();
-    let stages: Vec<StageMeta> = store
-        .load_workflow_snapshot()
+    let workflow_snapshot = store.load_workflow_snapshot().ok();
+    let stages: Vec<StageMeta> = workflow_snapshot
+        .as_ref()
         .map(|wf| {
             wf.stages
-                .into_iter()
+                .iter()
                 .map(|s| StageMeta {
-                    id: s.id,
-                    name: s.name,
-                    has_human_gate: s.human_gate.map(|g| g.enabled).unwrap_or(false),
+                    id: s.id.clone(),
+                    name: s.name.clone(),
+                    has_human_gate: s.human_gate.as_ref().map(|g| g.enabled).unwrap_or(false),
                 })
                 .collect()
         })
@@ -202,12 +208,21 @@ fn handle_get_run(workdir: &Path, run_id: &str) -> (u16, &'static str, Vec<u8>) 
     );
     artifacts.sort();
 
+    let pending_questions = find_pending_questions(
+        workdir,
+        &store,
+        &state,
+        workflow_snapshot.as_ref(),
+        &artifacts,
+    );
+
     let payload = serde_json::json!({
         "state": state,
         "stages": stages,
         "events": events,
         "review_bundle": review_bundle,
         "artifacts": artifacts,
+        "pending_questions": pending_questions,
     });
     json_response(200, &payload)
 }
@@ -423,13 +438,15 @@ fn percent_decode(input: &str) -> String {
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let Ok(hex_str) = std::str::from_utf8(&bytes[i + 1..i + 3]) {
-                if let Ok(val) = u8::from_str_radix(hex_str, 16) {
-                    out.push(val);
-                    i += 3;
-                    continue;
-                }
+        if bytes[i] == b'%' {
+            let decoded = bytes
+                .get(i + 1..i + 3)
+                .and_then(|s| std::str::from_utf8(s).ok())
+                .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+            if let Some(val) = decoded {
+                out.push(val);
+                i += 3;
+                continue;
             }
         } else if bytes[i] == b'+' {
             out.push(b' ');
@@ -440,124 +457,4 @@ fn percent_decode(input: &str) -> String {
         i += 1;
     }
     String::from_utf8_lossy(&out).to_string()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::collections::BTreeMap;
-    use tempfile::tempdir;
-
-    async fn http_exchange(addr: SocketAddr, raw_req: &str) -> String {
-        let mut stream = TcpStream::connect(addr).await.unwrap();
-        stream.write_all(raw_req.as_bytes()).await.unwrap();
-        let mut resp = Vec::new();
-        stream.read_to_end(&mut resp).await.unwrap();
-        String::from_utf8_lossy(&resp).to_string()
-    }
-
-    #[test]
-    fn review_ui_serves_html_lists_runs_and_approves_human_gate() {
-        let rt = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap();
-        rt.block_on(async {
-        let tmp = tempdir().unwrap();
-        let wf_path = tmp.path().join("wf.yaml");
-        fs::write(
-            &wf_path,
-            r#"
-apiVersion: helium.dev/v1alpha1
-kind: Workflow
-metadata:
-  name: ui-test-wf
-stages:
-  - id: s1
-    name: Stage One
-    steps:
-      - id: mk
-        kind: command
-        run: "echo hello > $HELIUM_ARTIFACTS_DIR/note.txt"
-        outputs:
-          - name: note
-            path: artifacts/s1/note.txt
-    human_gate:
-      enabled: true
-      summary: "Review stage one"
-      review_artifacts:
-        - artifacts/s1/note.txt
-  - id: s2
-    name: Stage Two
-    steps:
-      - id: finish
-        kind: command
-        run: "echo done > $HELIUM_ARTIFACTS_DIR/done.txt"
-        outputs:
-          - name: done
-            path: artifacts/s2/done.txt
-"#,
-        )
-        .unwrap();
-
-        let engine = Engine::default();
-        let started = engine
-            .start_run(tmp.path(), &wf_path, &BTreeMap::new())
-            .unwrap();
-        assert_eq!(started.status, RunStatus::WaitingHuman);
-
-        let cfg = UiServerConfig {
-            workdir: tmp.path().to_path_buf(),
-            agent_config: AgentRuntimeConfig::default(),
-        };
-        let (listener, addr) = bind_ephemeral_ui().await.unwrap();
-        let server = tokio::spawn(serve_listener(listener, Arc::new(cfg)));
-
-        // 1. HTML index
-        let html_resp = http_exchange(addr, "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n").await;
-        assert!(html_resp.starts_with("HTTP/1.1 200 OK"));
-        assert!(html_resp.contains("Helium Review Console"));
-
-        // 2. GET /api/runs
-        let runs_resp =
-            http_exchange(addr, "GET /api/runs HTTP/1.1\r\nHost: localhost\r\n\r\n").await;
-        assert!(runs_resp.contains(&started.run_id));
-
-        // 3. GET /api/runs/:id/artifact + traversal rejection
-        let art_resp = http_exchange(
-            addr,
-            &format!(
-                "GET /api/runs/{}/artifact?path=artifacts/s1/note.txt HTTP/1.1\r\nHost: localhost\r\n\r\n",
-                started.run_id
-            ),
-        )
-        .await;
-        assert!(art_resp.starts_with("HTTP/1.1 200 OK"));
-        assert!(art_resp.contains("hello"));
-
-        let bad_resp = http_exchange(
-            addr,
-            &format!(
-                "GET /api/runs/{}/artifact?path=../state.json HTTP/1.1\r\nHost: localhost\r\n\r\n",
-                started.run_id
-            ),
-        )
-        .await;
-        assert!(bad_resp.starts_with("HTTP/1.1 403 Forbidden"));
-
-        // 4. POST /api/runs/:id/review -> approve
-        let body = r#"{"decision":"approve","comment":"Looks great via UI","resume":true}"#;
-        let post_req = format!(
-            "POST /api/runs/{}/review HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
-            started.run_id,
-            body.len(),
-            body
-        );
-        let post_resp = http_exchange(addr, &post_req).await;
-        assert!(post_resp.starts_with("HTTP/1.1 200 OK"), "resp: {post_resp}");
-        assert!(post_resp.contains("\"status\":\"completed\""), "resp: {post_resp}");
-
-        server.abort();
-        });
-    }
 }

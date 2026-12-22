@@ -10,12 +10,15 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow.workspace = true
+chrono.workspace = true
 clap.workspace = true
 helium-core = { path = "../helium-core" }
 helium-exec = { path = "../helium-exec" }
 helium-store = { path = "../helium-store" }
+hex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]

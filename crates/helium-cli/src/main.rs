@@ -1,4 +1,5 @@
 mod cmd;
+mod context;
 mod mcp_server;
 mod templates;
 mod ui;
@@ -6,6 +7,8 @@ mod ui;
 use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
 use cmd::check::{run_check_action, CheckAction};
+use cmd::context::{run_context_action, ContextAction};
+use cmd::init::{run_init_command, InitArgs};
 use cmd::skills::{run_skills_action, SkillsAction};
 use helium_core::{
     collect_workflow_warnings, parse_profiles_file, parse_workflow_file, validate_workflow,
@@ -140,6 +143,13 @@ enum Commands {
     Skills {
         #[command(subcommand)]
         action: SkillsAction,
+    },
+    /// Initialize a Helium workspace (deterministic context index, .agents/skills, and starter workflow)
+    Init(InitArgs),
+    /// Inspect drift and deterministically refresh .helium/context/ indexes
+    Context {
+        #[command(subcommand)]
+        action: ContextAction,
     },
 }
 
@@ -406,6 +416,8 @@ fn main() -> Result<()> {
             )?;
         }
         Commands::Skills { action } => run_skills_action(action)?,
+        Commands::Init(args) => run_init_command(args)?,
+        Commands::Context { action } => run_context_action(action)?,
     }
 
     Ok(())

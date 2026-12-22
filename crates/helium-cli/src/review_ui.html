@@ -114,6 +114,98 @@
   .card h3 { margin: 0 0 12px 0; font-size: 15px; color: var(--accent); }
   .gate-card { border-color: var(--amber); }
   .gate-card h3 { color: var(--amber); }
+  .questions-form {
+    background: var(--panel-alt);
+    border: 1px solid var(--accent);
+    border-radius: 8px;
+    padding: 14px 16px;
+    margin: 12px 0 14px 0;
+  }
+  .questions-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .questions-header h4 { margin: 0; font-size: 14px; color: var(--accent); }
+  .question-item {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px;
+    margin-bottom: 10px;
+  }
+  .question-title {
+    font-size: 13.5px;
+    font-weight: 600;
+    margin-bottom: 8px;
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+  }
+  .q-id {
+    font-family: ui-monospace, SFMono-Regular, monospace;
+    font-size: 11px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: rgba(56, 189, 248, 0.16);
+    color: var(--accent);
+  }
+  .opt-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .opt-btn {
+    border: 1px solid var(--border);
+    background: var(--panel);
+    color: var(--text);
+    padding: 6px 11px;
+    border-radius: 6px;
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .opt-btn:hover { border-color: var(--accent); }
+  .opt-btn.selected {
+    background: rgba(56, 189, 248, 0.2);
+    border-color: var(--accent);
+    color: #e0f2fe;
+    font-weight: 600;
+  }
+  .rec-tag {
+    font-size: 10px;
+    text-transform: uppercase;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: rgba(34, 197, 94, 0.2);
+    color: var(--green);
+    font-weight: 700;
+  }
+  .q-input {
+    width: 100%;
+    background: var(--panel);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 7px 10px;
+    font-size: 12.5px;
+    font-family: inherit;
+  }
+  .q-ready-banner {
+    padding: 10px 12px;
+    border-radius: 6px;
+    background: rgba(34, 197, 94, 0.14);
+    border: 1px solid var(--green);
+    color: #dcfce7;
+    font-size: 13px;
+    margin: 10px 0;
+  }
   textarea {
     width: 100%;
     min-height: 76px;
@@ -203,6 +295,8 @@
 
 <script>
 let activeRunId = null;
+let activeQuestions = null;
+let questionAnswers = {};
 
 function showToast(msg) {
   const el = document.getElementById('toast');
@@ -252,6 +346,128 @@ async function selectRun(runId) {
   });
 }
 
+function initQuestionState(pendingQuestions) {
+  activeQuestions = pendingQuestions || null;
+  questionAnswers = {};
+  if (!activeQuestions || !Array.isArray(activeQuestions.questions)) return;
+  for (const q of activeQuestions.questions) {
+    questionAnswers[q.id] = {
+      selected: q.recommended || '',
+      custom: ''
+    };
+  }
+}
+
+function buildQuestionsFormHtml(pq) {
+  if (!pq) return '';
+  const list = pq.questions || [];
+  if (pq.ready_for_approval && list.length === 0) {
+    return `<div class="q-ready-banner"><strong>Clarification complete:</strong> <code>${esc(pq.artifact_path)}</code> reports <code>ready_for_approval: true</code> with no pending questions.</div>`;
+  }
+  if (!list.length) return '';
+
+  const itemsHtml = list.map((q, idx) => {
+    const state = questionAnswers[q.id] || { selected: '', custom: '' };
+    const optionsHtml = (q.options || []).map((opt, optIdx) => {
+      const isRec = q.recommended && opt === q.recommended;
+      const isSel = state.selected === opt;
+      return `
+        <button type="button" class="opt-btn ${isSel ? 'selected' : ''}" data-qid="${esc(q.id)}" data-opt-idx="${optIdx}" onclick="selectQuestionOption(${idx}, ${optIdx})">
+          <span>${esc(opt)}</span>
+          ${isRec ? '<span class="rec-tag">Recommended</span>' : ''}
+        </button>
+      `;
+    }).join('');
+    return `
+      <div class="question-item">
+        <div class="question-title"><span class="q-id">${esc(q.id)}</span><span>${esc(q.question)}</span></div>
+        ${optionsHtml ? `<div class="opt-row">${optionsHtml}</div>` : ''}
+        <input type="text" class="q-input" id="q-custom-${idx}" value="${esc(state.custom)}" placeholder="Custom answer or extra notes for ${esc(q.id)} (optional)..." oninput="updateQuestionCustom(${idx}, this.value)" />
+      </div>
+    `;
+  }).join('');
+
+  return `
+    <div class="questions-form">
+      <div class="questions-header">
+        <div>
+          <h4>Clarification Questions (${list.length})</h4>
+          <div class="mono">${esc(pq.artifact_path)} &middot; ready_for_approval: ${pq.ready_for_approval ? 'true' : 'false'}</div>
+        </div>
+        <button type="button" onclick="applyRecommendedAnswers()">Use Recommended Defaults</button>
+      </div>
+      ${itemsHtml}
+    </div>
+  `;
+}
+
+function selectQuestionOption(qIdx, optIdx) {
+  if (!activeQuestions || !activeQuestions.questions[qIdx]) return;
+  const q = activeQuestions.questions[qIdx];
+  const opt = (q.options || [])[optIdx];
+  if (opt === undefined) return;
+  const cur = questionAnswers[q.id] || { selected: '', custom: '' };
+  cur.selected = cur.selected === opt ? '' : opt;
+  questionAnswers[q.id] = cur;
+
+  document.querySelectorAll(`.opt-btn[data-qid="${CSS.escape(q.id)}"]`).forEach(btn => {
+    btn.classList.toggle('selected', Number(btn.getAttribute('data-opt-idx')) === optIdx && cur.selected === opt);
+  });
+  syncQuestionsToComment();
+}
+
+function updateQuestionCustom(qIdx, val) {
+  if (!activeQuestions || !activeQuestions.questions[qIdx]) return;
+  const q = activeQuestions.questions[qIdx];
+  const cur = questionAnswers[q.id] || { selected: '', custom: '' };
+  cur.custom = val;
+  questionAnswers[q.id] = cur;
+  syncQuestionsToComment();
+}
+
+function applyRecommendedAnswers() {
+  if (!activeQuestions || !Array.isArray(activeQuestions.questions)) return;
+  activeQuestions.questions.forEach((q, idx) => {
+    questionAnswers[q.id] = { selected: q.recommended || (q.options || [])[0] || '', custom: '' };
+    const input = document.getElementById(`q-custom-${idx}`);
+    if (input) input.value = '';
+    document.querySelectorAll(`.opt-btn[data-qid="${CSS.escape(q.id)}"]`).forEach(btn => {
+      const optIdx = Number(btn.getAttribute('data-opt-idx'));
+      const optVal = (q.options || [])[optIdx];
+      btn.classList.toggle('selected', optVal === questionAnswers[q.id].selected);
+    });
+  });
+  syncQuestionsToComment();
+  showToast('Applied recommended answers to review comment.');
+}
+
+function composeAnswersMarkdown() {
+  if (!activeQuestions || !Array.isArray(activeQuestions.questions) || !activeQuestions.questions.length) {
+    return '';
+  }
+  const lines = ['Respostas as perguntas de intencao:'];
+  let hasAny = false;
+  for (const q of activeQuestions.questions) {
+    const ans = questionAnswers[q.id] || { selected: '', custom: '' };
+    const selected = (ans.selected || '').trim();
+    const custom = (ans.custom || '').trim();
+    if (!selected && !custom) continue;
+    hasAny = true;
+    const combined = selected && custom ? `${selected} (Obs: ${custom})` : (custom || selected);
+    lines.push(`- ${q.id} (${q.question}): ${combined}`);
+  }
+  return hasAny ? lines.join('\n') : '';
+}
+
+function syncQuestionsToComment() {
+  const ta = document.getElementById('reviewComment');
+  if (!ta) return;
+  const composed = composeAnswersMarkdown();
+  if (composed) {
+    ta.value = composed;
+  }
+}
+
 function renderRun(data) {
   const st = data.state;
   const stagesHtml = (data.stages || []).map(s => {
@@ -262,16 +478,27 @@ function renderRun(data) {
     return `<div class="stage-pill ${cls}">${icon}${esc(s.name)} <span class="mono">(${esc(s.id)})</span></div>`;
   }).join('');
 
+  initQuestionState(data.pending_questions);
+
   let gateHtml = '';
   if (st.status === 'waiting_human' && st.pending_human_gate) {
     const g = st.pending_human_gate;
+    const pq = data.pending_questions;
+    const hasPendingQuestions = pq && Array.isArray(pq.questions) && pq.questions.length > 0;
+    const questionsHtml = buildQuestionsFormHtml(pq);
+    const primaryAnswerBtn = (hasPendingQuestions && !pq.ready_for_approval)
+      ? `<button class="reject" onclick="submitDecision('reject', true)">Submit Answers &amp; Re-run Stage</button>`
+      : '';
+
     gateHtml = `
       <div class="card gate-card">
         <h3>Pending Human Gate: ${esc(g.stage_name)} (attempt ${g.attempt})</h3>
         ${g.summary ? `<p>${esc(g.summary)}</p>` : ''}
+        ${questionsHtml}
         <pre>${esc(data.review_bundle || 'No review-bundle.md found')}</pre>
         <textarea id="reviewComment" placeholder="Optional approval note or required feedback when rejecting..."></textarea>
         <div class="btn-row">
+          ${primaryAnswerBtn}
           <button class="approve" onclick="submitDecision('approve', false)">Approve</button>
           <button class="approve" onclick="submitDecision('approve', true)">Approve &amp; Resume</button>
           <button class="reject" onclick="submitDecision('reject', false)">Request Changes (Reject)</button>
@@ -315,6 +542,10 @@ function renderRun(data) {
       </div>
     </div>
   `;
+
+  if (activeQuestions && Array.isArray(activeQuestions.questions) && activeQuestions.questions.length > 0) {
+    syncQuestionsToComment();
+  }
 }
 
 async function openArtifact(relPath) {
