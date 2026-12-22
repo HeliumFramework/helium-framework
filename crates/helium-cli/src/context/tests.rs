@@ -44,7 +44,7 @@ fn scans_polyglot_repo_detects_manifests_infra_and_commands() {
     assert!(inv_path.is_file());
     assert!(map_path.is_file());
     let map_text = fs::read_to_string(&map_path).unwrap();
-    assert!(map_text.contains("Repository Map"));
+    assert!(map_text.contains("Mapa do Repositório"));
     assert!(map_text.contains("Cargo.toml"));
     assert!(map_text.lines().count() <= 120);
 }
@@ -81,6 +81,6 @@ fn drift_detector_reports_missing_fresh_and_stale_states() {
     let updated = scan_workspace(tmp.path()).unwrap();
     let diff_path = write_drift_diff_packet(tmp.path(), Some(&inv), &updated).unwrap();
     let diff_body = fs::read_to_string(&diff_path).unwrap();
-    assert!(diff_body.contains("MODIFIED `Cargo.toml`"));
-    assert!(diff_body.contains("ADDED `go.mod`"));
+    assert!(diff_body.contains("MODIFICADO `Cargo.toml`"));
+    assert!(diff_body.contains("ADICIONADO `go.mod`"));
 }

@@ -129,3 +129,14 @@ fn write_skill_file_creates_and_respects_overwrite() {
     let path2 = write_skill_file(&target, "demo-skill", raw, true).unwrap();
     assert_eq!(path, path2);
 }
+
+#[test]
+fn validator_accepts_portuguese_triggers_without_warnings() {
+    let raw = "---\nname: pt-skill\ndescription: Use quando precisar revisar requisitos. Não use para editar código.\nmetadata:\n  category: encoded-preference\n---\n\n# Revisão\n";
+    let doc = parse_skill_markdown(raw, SkillSource::CustomPath, "test").unwrap();
+    let issues = validate_skill_document(&doc, Some("pt-skill"));
+    assert!(
+        issues.is_empty(),
+        "expected no validation issues for pt-BR triggers, got: {issues:?}"
+    );
+}

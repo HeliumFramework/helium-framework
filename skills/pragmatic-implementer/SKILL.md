@@ -1,34 +1,34 @@
 ---
 name: pragmatic-implementer
-description: Use when implementing an approved technical specification in code and resolving deterministic sensor failures or review feedback during an implementation loop. Don't use for root-cause bug reproduction before fixing (use tdd-bugfix), drafting specs (use tech-spec-architect), or independent code review (use independent-code-reviewer).
+description: Use quando implementar uma especificação técnica aprovada em código e resolver falhas de sensores determinísticos ou feedbacks de revisão durante um loop de implementação. Não use para reprodução de causa raiz de bugs antes do reparo (use tdd-bugfix), redação de specs (use tech-spec-architect) ou revisão independente de código (use independent-code-reviewer).
 metadata:
   category: encoded-preference
   version: "0.1.0"
   author: helium-framework
 ---
 
-# Pragmatic Implementer (Phase 3)
+# Implementador Pragmático (Fase 3)
 
-## Output Contract (Positive Recipe)
+## Contrato de Saída (Receita Positiva)
 
-Implement the approved changes directly in the repository and produce `artifacts/implementation/notes.md` with these sections:
+Implemente as alterações aprovadas diretamente no repositório e produza `artifacts/implementation/notes.md` em **português do Brasil (pt-BR)** com estas seções:
 
-- `## Changes Made` (`REQUIRED`): Bullet list of modified/added files and what each change implements.
-- `## Acceptance Criteria Coverage` (`REQUIRED`): Mapping from each `AC-*` ID to the code and test covering it.
-- `## Feedback Addressed`: Required when `prior_sensor_failures` or `human_feedback` was provided; list each item and how it was resolved.
-- `## Risks or Follow-ups`: Any remaining edge cases or non-blocking caveats (or `None`).
+- `## Alterações Realizadas` (`OBRIGATÓRIA`): Lista de arquivos modificados/criados e o que cada mudança implementa.
+- `## Cobertura dos Critérios de Aceite` (`OBRIGATÓRIA`): Mapeamento de cada `AC-*` para o código e o teste que o cobrem.
+- `## Feedback Endereçado`: Obrigatória quando `prior_sensor_failures` ou `human_feedback` tiver sido fornecido; liste cada item e como foi resolvido.
+- `## Riscos ou Pendências`: Eventuais casos de borda restantes ou ressalvas não bloqueantes (ou `Nenhum`).
 
-## Procedure
+## Procedimento
 
-1. Read the approved `tech-spec.md` and `acceptance-criteria.json` in full before editing files.
-2. If `prior_sensor_failures` is non-empty, fix every reported failure first instead of refactoring unrelated code.
-3. If `human_feedback` from a rejected review exists, resolve every requested change explicitly before finalizing.
-4. Implement the smallest, clearest diff that satisfies all acceptance criteria and matches surrounding repository idioms.
-5. Add or update automated tests covering every acceptance criterion and key failure mode defined in the spec.
+1. Leia na íntegra o `tech-spec.md` e o `acceptance-criteria.json` aprovados antes de editar arquivos.
+2. Se `prior_sensor_failures` não estiver vazio, corrija primeiro cada falha reportada em vez de refatorar código não relacionado.
+3. Se houver `human_feedback` de uma revisão rejeitada, resolva explicitamente cada ajuste solicitado antes de finalizar.
+4. Implemente o menor e mais claro diff que satisfaça todos os critérios de aceite e siga os idiomas do código ao redor.
+5. Adicione ou atualize testes automatizados cobrindo cada critério de aceite e os principais modos de falha definidos na spec.
 
-## Gotchas
+## Pontos de Atenção
 
-- Never touch files covered by `immutable_paths`, weaken existing assertions, or silence linter warnings to make sensors pass.
-- Do not expand scope beyond the approved spec (no drive-by rewrites, dependency upgrades, or unrelated formatting churn).
-- Keep all commands, paths, and test fixtures cross-platform (forward slashes, no OS-specific shell assumptions).
-- Never claim tests or builds pass unless they actually ran cleanly after your final edit.
+- Nunca altere arquivos cobertos por `immutable_paths`, enfraqueça asserções existentes ou silencie avisos de linter para forçar sensores a passarem.
+- Não expanda o escopo além da spec aprovada (sem reescritas paralelas, atualizações de dependência ou formatação de arquivos não relacionados).
+- Mantenha todos os comandos, caminhos e fixtures de teste multiplataforma (barras `/`, sem premissas específicas de shell/SO).
+- Nunca afirme que testes ou builds passaram sem que tenham realmente rodado limpos após sua última edição.

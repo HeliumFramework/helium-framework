@@ -441,17 +441,26 @@ pub fn validate_skill_document(
                 ),
             ));
         }
-        let lower = desc.to_ascii_lowercase();
-        if !lower.contains("use when") && !lower.contains("use during") {
+        let lower = desc.to_lowercase();
+        let has_activation = lower.contains("use when")
+            || lower.contains("use during")
+            || lower.contains("use quando")
+            || lower.contains("use ao")
+            || lower.contains("use durante");
+        if !has_activation {
             issues.push(SkillValidationIssue::warning(
                 "description",
-                "description should include an explicit activation trigger (e.g. 'Use when...')",
+                "description should include an explicit activation trigger (e.g. 'Use quando...' or 'Use when...')",
             ));
         }
-        if !lower.contains("don't use") && !lower.contains("do not use") {
+        let has_exclusion = lower.contains("don't use")
+            || lower.contains("do not use")
+            || lower.contains("não use")
+            || lower.contains("nao use");
+        if !has_exclusion {
             issues.push(SkillValidationIssue::warning(
                 "description",
-                "description should include a negative trigger (e.g. \"Don't use when...\")",
+                "description should include a negative trigger (e.g. 'Não use quando...' or \"Don't use when...\")",
             ));
         }
     }

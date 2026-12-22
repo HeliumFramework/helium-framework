@@ -50,15 +50,15 @@ function kindIcon(kind: TraceKind): string {
 function kindLabel(kind: TraceKind): string {
   switch (kind) {
     case 'reasoning':
-      return 'Thought'
+      return 'Raciocínio'
     case 'command':
-      return 'Command'
+      return 'Comando'
     case 'file_change':
-      return 'File'
+      return 'Arquivo'
     case 'message':
-      return 'Message'
+      return 'Mensagem'
     case 'stderr':
-      return 'Stderr'
+      return 'Erro'
     default:
       return 'Status'
   }
@@ -149,7 +149,7 @@ watch(filter, async () => {
           class="size-3.5"
           :class="live ? 'text-primary animate-pulse' : 'text-muted'"
         />
-        <span>Verbose Trace</span>
+        <span>Trace Verboso</span>
         <UBadge color="neutral" variant="soft" size="xs">
           {{ entries.length }}
         </UBadge>
@@ -160,14 +160,14 @@ watch(filter, async () => {
           size="xs"
           :variant="filter === 'all' ? 'soft' : 'ghost'"
           :color="filter === 'all' ? 'primary' : 'neutral'"
-          label="All"
+          label="Todos"
           @click="filter = 'all'"
         />
         <UButton
           size="xs"
           :variant="filter === 'reasoning' ? 'soft' : 'ghost'"
           :color="filter === 'reasoning' ? 'primary' : 'neutral'"
-          :label="`Thoughts (${counts.reasoning})`"
+          :label="`Raciocínio (${counts.reasoning})`"
           @click="filter = 'reasoning'"
         />
         <UButton
@@ -181,7 +181,7 @@ watch(filter, async () => {
           size="xs"
           :variant="filter === 'file_change' ? 'soft' : 'ghost'"
           :color="filter === 'file_change' ? 'primary' : 'neutral'"
-          :label="`Files (${counts.file_change})`"
+          :label="`Arquivos (${counts.file_change})`"
           @click="filter = 'file_change'"
         />
         <UButton
@@ -189,7 +189,7 @@ watch(filter, async () => {
           :variant="autoScroll ? 'soft' : 'outline'"
           :color="autoScroll ? 'success' : 'warning'"
           icon="i-lucide-arrow-down-to-line"
-          :label="autoScroll ? 'Auto' : 'Latest'"
+          :label="autoScroll ? 'Auto' : 'Recentes'"
           @click="jumpToLatest"
         />
       </div>
@@ -201,7 +201,7 @@ watch(filter, async () => {
       @scroll.passive="handleScroll"
     >
       <p v-if="!filteredEntries.length" class="text-[11px] text-muted text-center py-4">
-        {{ live ? 'Waiting for agent thoughts, commands, or file edits...' : 'No trace entries recorded for this filter yet.' }}
+        {{ live ? 'Aguardando raciocínio, comandos ou edições de arquivo do agente...' : 'Nenhum evento de trace registrado para este filtro ainda.' }}
       </p>
 
       <div
@@ -248,7 +248,7 @@ watch(filter, async () => {
           class="pl-5"
         >
           <summary class="text-[11px] text-muted cursor-pointer select-none hover:text-highlighted">
-            {{ entry.kind === 'command' ? 'Command output' : 'Details' }}
+            {{ entry.kind === 'command' ? 'Saída do comando' : 'Detalhes' }}
           </summary>
           <pre class="mt-1.5 rounded-md bg-default/80 border border-default p-2 text-[11px] font-mono text-toned whitespace-pre-wrap break-words max-h-40 overflow-y-auto">{{ entry.detail }}</pre>
         </details>

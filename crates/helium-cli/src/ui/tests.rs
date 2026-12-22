@@ -78,7 +78,7 @@ stages:
         // 1. Embedded Nuxt UI SPA/PWA index and static PWA assets
         let html_resp = http_exchange(addr, "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n").await;
         assert!(html_resp.starts_with("HTTP/1.1 200 OK"));
-        assert!(html_resp.contains("Helium Review Console"));
+        assert!(html_resp.contains("Console de Revisão Helium"));
         assert!(html_resp.contains("/manifest.webmanifest"));
         assert!(html_resp.contains("/_nuxt/"));
 
@@ -89,7 +89,7 @@ stages:
         .await;
         assert!(manifest_resp.starts_with("HTTP/1.1 200 OK"));
         assert!(manifest_resp.contains("application/manifest+json"));
-        assert!(manifest_resp.contains("Helium Review Console"));
+        assert!(manifest_resp.contains("Console de Revisão Helium"));
 
         let sw_resp =
             http_exchange(addr, "GET /sw.js HTTP/1.1\r\nHost: localhost\r\n\r\n").await;

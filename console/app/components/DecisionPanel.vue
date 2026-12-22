@@ -241,7 +241,7 @@ const chatHistory = computed<ChatTurn[]>(() => {
 
 const latestTracePreview = computed(() => {
   const list = traceEntries.value
-  if (!list.length) return 'Running next step and deterministic sensors...'
+  if (!list.length) return 'Executando próxima etapa e sensores determinísticos...'
   const last = list[list.length - 1]
   return last ? `${last.title}${last.status ? ` (${last.status})` : ''}` : ''
 })
@@ -268,7 +268,7 @@ function resetQuestionAnswers(pq: PendingQuestionsView | null) {
 function composeAnswersText(): string {
   const list = pendingQuestions.value?.questions || []
   if (!list.length) return ''
-  const lines = ['Respostas as perguntas de clarificacao:']
+  const lines = ['Respostas às perguntas de clarificação:']
   let any = false
   for (const q of list) {
     const entry = answers.value[q.id]
@@ -327,8 +327,8 @@ async function pollTraceOnce(runId: string) {
       stopTimers()
       optimisticMessage.value = null
       toast.add({
-        title: `Stage update: ${humanStatusLabel(res.status)}`,
-        description: res.current_stage_id ? `Current stage: ${res.current_stage_id}` : 'Workflow finished.',
+        title: `Atualização do estágio: ${humanStatusLabel(res.status)}`,
+        description: res.current_stage_id ? `Estágio atual: ${res.current_stage_id}` : 'Workflow concluído.',
         color: res.status === 'failed' ? 'error' : 'success',
         icon: res.status === 'failed' ? 'i-lucide-x-circle' : 'i-lucide-check-circle-2'
       })
@@ -452,7 +452,7 @@ function applyRecommended() {
     answers.value[q.id] = { selected: q.recommended || opts[0] || '', custom: '' }
   }
   syncAnswersToComment()
-  toast.add({ title: 'Recommended defaults applied', color: 'primary', icon: 'i-lucide-sparkles' })
+  toast.add({ title: 'Padrões recomendados aplicados', color: 'primary', icon: 'i-lucide-sparkles' })
 }
 
 const elapsedFormatted = computed(() => {
@@ -464,13 +464,13 @@ const elapsedFormatted = computed(() => {
 function decisionLabel(decision: string): string {
   switch (decision) {
     case 'approve':
-      return 'Approved'
+      return 'Aprovado'
     case 'reject':
-      return 'Requested Refinement'
+      return 'Ajustes Solicitados'
     case 'retry':
-      return 'Retried Stage'
+      return 'Estágio Reexecutado'
     case 'abort':
-      return 'Aborted'
+      return 'Abortado'
     default:
       return decision
   }
@@ -502,8 +502,8 @@ async function handleDecision(decision: 'approve' | 'reject' | 'abort', resume: 
   const comment = reviewComment.value.trim() || null
   if (decision === 'reject' && !comment) {
     toast.add({
-      title: 'Feedback required',
-      description: 'Answer the questions or enter concrete feedback before requesting changes.',
+      title: 'Feedback obrigatório',
+      description: 'Responda às perguntas ou escreva um feedback concreto antes de solicitar ajustes.',
       color: 'warning',
       icon: 'i-lucide-alert-triangle'
     })
@@ -540,8 +540,8 @@ async function handleDecision(decision: 'approve' | 'reject' | 'abort', resume: 
 
     if (resume && (updated.status === 'running' || updated.status === 'pending')) {
       toast.add({
-        title: `Sent: ${decisionLabel(decision)}`,
-        description: 'Agent started in the background. Enable Verbose to watch live actions.',
+        title: `Enviado: ${decisionLabel(decision)}`,
+        description: 'Agente iniciado em segundo plano. Ative Verboso para acompanhar ao vivo.',
         color: 'info',
         icon: 'i-lucide-sparkles'
       })
@@ -549,8 +549,8 @@ async function handleDecision(decision: 'approve' | 'reject' | 'abort', resume: 
     } else {
       optimisticMessage.value = null
       toast.add({
-        title: `Decision recorded: ${decisionLabel(decision)}`,
-        description: `Run status is now ${humanStatusLabel(updated.status)}.`,
+        title: `Decisão registrada: ${decisionLabel(decision)}`,
+        description: `Status da execução: ${humanStatusLabel(updated.status)}.`,
         color: decision === 'approve' ? 'success' : decision === 'reject' ? 'info' : 'error',
         icon: 'i-lucide-check-circle-2'
       })
@@ -559,7 +559,7 @@ async function handleDecision(decision: 'approve' | 'reject' | 'abort', resume: 
   } catch (err: any) {
     optimisticMessage.value = null
     toast.add({
-      title: 'Action failed',
+      title: 'Falha na ação',
       description: err?.message || String(err),
       color: 'error',
       icon: 'i-lucide-x-circle'
@@ -592,7 +592,7 @@ async function handleRetryStage() {
     stageName: stageNameMap.value[stId] || stId,
     attempt: (props.run.state.stage_attempts?.[stId] || 0) + 1,
     decision: 'retry',
-    comment: comment || 'Retrying failed stage without extra changes.',
+    comment: comment || 'Reexecutando estágio com falha sem instruções extras.',
     timestamp: new Date().toISOString(),
     optimistic: true
   }
@@ -609,8 +609,8 @@ async function handleRetryStage() {
 
     if (updated.status === 'running' || updated.status === 'pending') {
       toast.add({
-        title: 'Stage retry started',
-        description: 'Agent resumed in the background. Enable Verbose to watch live actions.',
+        title: 'Reexecução do estágio iniciada',
+        description: 'Agente retomado em segundo plano. Ative Verboso para acompanhar ao vivo.',
         color: 'info',
         icon: 'i-lucide-rotate-cw'
       })
@@ -622,7 +622,7 @@ async function handleRetryStage() {
   } catch (err: any) {
     optimisticMessage.value = null
     toast.add({
-      title: 'Retry failed',
+      title: 'Falha ao reexecutar',
       description: err?.message || String(err),
       color: 'error',
       icon: 'i-lucide-x-circle'
@@ -636,19 +636,19 @@ async function handleAbortFailedRun() {
   speech.stop(true)
   submitting.value = true
   try {
-    const reason = retryGuidance.value.trim() || 'Aborted from Helium Review Console'
+    const reason = retryGuidance.value.trim() || 'Abortada pelo Console de Revisão Helium'
     await abortRun(props.run.state.run_id, reason)
     retryGuidance.value = ''
     toast.add({
-      title: 'Run aborted',
-      description: 'Marked as aborted cleanly.',
+      title: 'Execução abortada',
+      description: 'Marcada como abortada com segurança.',
       color: 'error',
       icon: 'i-lucide-octagon-x'
     })
     emit('submitted')
   } catch (err: any) {
     toast.add({
-      title: 'Abort failed',
+      title: 'Falha ao abortar',
       description: err?.message || String(err),
       color: 'error',
       icon: 'i-lucide-x-circle'
@@ -669,9 +669,9 @@ async function copyResumeCommand() {
   const cmd = `helium resume ${props.run.state.run_id}`
   try {
     await navigator.clipboard.writeText(cmd)
-    toast.add({ title: 'Resume command copied', description: cmd, color: 'success', icon: 'i-lucide-copy' })
+    toast.add({ title: 'Comando de retomada copiado', description: cmd, color: 'success', icon: 'i-lucide-copy' })
   } catch {
-    toast.add({ title: 'Could not access clipboard', color: 'warning' })
+    toast.add({ title: 'Não foi possível acessar a área de transferência', color: 'warning' })
   }
 }
 
@@ -697,7 +697,7 @@ onUnmounted(() => {
               <div class="flex items-center gap-1.5 min-w-0">
                 <span class="text-xs font-bold text-highlighted truncate">{{ turn.stageName }}</span>
                 <UBadge color="neutral" variant="soft" size="xs">
-                  Attempt {{ turn.attempt }}
+                  Tentativa {{ turn.attempt }}
                 </UBadge>
               </div>
               <div class="flex items-center gap-2 text-[10.5px] font-mono text-muted">
@@ -725,7 +725,7 @@ onUnmounted(() => {
                   class="size-3.5"
                 />
                 <span>
-                  {{ turn.sensors.filter((s) => s.passed).length }}/{{ turn.sensors.length }} sensors passed
+                  {{ turn.sensors.filter((s) => s.passed).length }}/{{ turn.sensors.length }} sensores aprovados
                 </span>
               </summary>
               <div class="mt-2 space-y-1.5">
@@ -778,7 +778,7 @@ onUnmounted(() => {
               {{ turn.comment }}
             </p>
             <p v-else class="text-[11px] italic text-muted">
-              No additional note.
+              Sem observação adicional.
             </p>
           </div>
           <div class="size-7 rounded-full bg-elevated border border-default text-highlighted flex items-center justify-center shrink-0 mt-0.5">
@@ -795,14 +795,14 @@ onUnmounted(() => {
         <div class="flex-1 min-w-0 rounded-2xl rounded-tl-sm border border-primary/45 bg-primary/5 p-3 space-y-2">
           <div class="flex items-center justify-between gap-2">
             <span class="text-xs font-bold text-highlighted">
-              Agent working... ({{ elapsedFormatted }})
+              Agente trabalhando... ({{ elapsedFormatted }})
             </span>
             <UButton
               size="xs"
               color="primary"
               :variant="verbose ? 'solid' : 'soft'"
               icon="i-lucide-terminal"
-              :label="verbose ? 'Hide Verbose' : `Verbose (${traceEntries.length})`"
+              :label="verbose ? 'Ocultar Verboso' : `Verboso (${traceEntries.length})`"
               @click="emit('toggle-verbose')"
             />
           </div>
@@ -841,11 +841,11 @@ onUnmounted(() => {
                 {{ pendingGate.stage_name }}
               </h3>
               <UBadge :color="needsClarification ? 'primary' : 'warning'" variant="subtle" size="xs">
-                {{ needsClarification ? 'Questions' : 'Ready to Approve' }}
+                {{ needsClarification ? 'Perguntas' : 'Pronto para Aprovar' }}
               </UBadge>
             </div>
             <p class="text-xs text-muted leading-snug">
-              {{ pendingGate.summary || `Attempt ${pendingGate.attempt} waiting for your review.` }}
+              {{ pendingGate.summary || `Tentativa ${pendingGate.attempt} aguardando sua revisão.` }}
             </p>
           </div>
 
@@ -854,22 +854,22 @@ onUnmounted(() => {
             color="success"
             variant="subtle"
             icon="i-lucide-check-circle-2"
-            title="Clarification complete"
-            description="Review the document on the left, then click Approve & Continue below."
+            title="Clarificação concluída"
+            description="Revise o documento à esquerda e clique em Aprovar e Continuar abaixo."
           />
 
           <!-- Interactive Clarification Questions -->
           <div v-if="hasPendingQuestions && pendingQuestions" class="space-y-2.5">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-bold uppercase tracking-wider text-primary">
-                Pick your answers ({{ pendingQuestions.questions.length }})
+                Escolha suas respostas ({{ pendingQuestions.questions.length }})
               </span>
               <UButton
                 size="xs"
                 color="neutral"
                 variant="soft"
                 icon="i-lucide-sparkles"
-                label="Use Recommended"
+                label="Usar Recomendados"
                 @click="applyRecommended"
               />
             </div>
@@ -889,7 +889,7 @@ onUnmounted(() => {
               </div>
 
               <p v-if="q.impact" class="text-[11px] text-muted leading-snug">
-                <strong>Impact:</strong> {{ q.impact }}
+                <strong>Impacto:</strong> {{ q.impact }}
               </p>
 
               <div v-if="effectiveOptions(q).length" class="flex flex-col gap-1.5">
@@ -911,7 +911,7 @@ onUnmounted(() => {
                     size="xs"
                     class="shrink-0"
                   >
-                    Recommended
+                    Recomendado
                   </UBadge>
                 </button>
               </div>
@@ -919,7 +919,7 @@ onUnmounted(() => {
               <UInput
                 :model-value="answers[q.id]?.custom || ''"
                 size="xs"
-                :placeholder="`Custom note for ${q.id}...`"
+                :placeholder="`Observação personalizada para ${q.id}...`"
                 class="w-full"
                 @update:model-value="updateCustom(q, String($event))"
               >
@@ -956,8 +956,8 @@ onUnmounted(() => {
         color="success"
         variant="subtle"
         icon="i-lucide-check-circle-2"
-        title="Workflow Completed"
-        description="All stages, deterministic sensors, and human gates finished cleanly."
+        title="Workflow Concluído"
+        description="Todos os estágios, sensores determinísticos e portões humanos foram finalizados com sucesso."
       />
 
       <!-- Failed / Aborted state -->
@@ -968,7 +968,7 @@ onUnmounted(() => {
         <div class="flex items-center justify-between gap-2">
           <span class="text-xs font-bold text-error inline-flex items-center gap-1.5">
             <UIcon name="i-lucide-alert-octagon" class="size-4 shrink-0" />
-            Run {{ humanStatusLabel(run.state.status) }}
+            Execução {{ humanStatusLabel(run.state.status) }}
           </span>
           <UBadge color="error" variant="subtle" size="xs">
             {{ run.state.current_stage_id || run.state.status }}
@@ -981,7 +981,7 @@ onUnmounted(() => {
 
         <details v-if="run.state.last_error" open class="space-y-1">
           <summary class="text-[11px] font-medium text-muted cursor-pointer select-none hover:text-highlighted">
-            Technical error details
+            Detalhes técnicos do erro
           </summary>
           <p class="mt-1.5 text-[11px] font-mono text-highlighted whitespace-pre-wrap break-words bg-default/80 rounded-md p-2 border border-error/30 max-h-40 overflow-y-auto">
             {{ run.state.last_error }}
@@ -1049,7 +1049,7 @@ onUnmounted(() => {
         autoresize
         :disabled="isBusy"
         class="w-full"
-        placeholder="Opcional: envie uma instrução de ajuste para a nova tentativa (ou clique direto em Retry Stage)..."
+        placeholder="Opcional: envie uma instrução de ajuste para a nova tentativa (ou clique direto em Reexecutar Estágio)..."
         @keydown="handleRetryKeydown"
       />
 
@@ -1062,7 +1062,7 @@ onUnmounted(() => {
           icon="i-lucide-rotate-cw"
           :loading="isBusy"
           :disabled="isBusy"
-          label="Retry Stage"
+          label="Reexecutar Estágio"
           @click="handleRetryStage"
         />
         <UButton
@@ -1072,14 +1072,14 @@ onUnmounted(() => {
           variant="soft"
           icon="i-lucide-octagon-x"
           :disabled="isBusy"
-          label="Abort Run"
+          label="Abortar Execução"
           @click="handleAbortFailedRun"
         />
       </div>
 
       <details class="pt-1 border-t border-dashed border-default">
         <summary class="text-[11px] text-muted cursor-pointer select-none hover:text-highlighted">
-          More options (CLI resume)
+          Mais opções (retomar via CLI)
         </summary>
         <div class="mt-2">
           <UButton
@@ -1087,7 +1087,7 @@ onUnmounted(() => {
             color="neutral"
             variant="outline"
             icon="i-lucide-terminal"
-            label="Copy CLI Resume Command"
+            label="Copiar Comando CLI de Retomada"
             @click="copyResumeCommand"
           />
         </div>
@@ -1152,8 +1152,8 @@ onUnmounted(() => {
         :disabled="isBusy"
         class="w-full"
         :placeholder="needsClarification
-          ? 'Your selected answers appear here (Ctrl+Enter to send)...'
-          : 'Write an approval note or requested changes (Ctrl+Enter to send)...'"
+          ? 'Suas respostas selecionadas aparecem aqui (Ctrl+Enter para enviar)...'
+          : 'Escreva uma nota de aprovação ou ajustes solicitados (Ctrl+Enter para enviar)...'"
         @keydown="handleComposerKeydown"
       />
 
@@ -1167,7 +1167,7 @@ onUnmounted(() => {
             icon="i-lucide-send"
             :loading="isBusy"
             :disabled="isBusy"
-            label="Submit & Refine"
+            label="Enviar e Refinar"
             @click="handleDecision('reject', true)"
           />
           <UButton
@@ -1177,7 +1177,7 @@ onUnmounted(() => {
             variant="outline"
             icon="i-lucide-fast-forward"
             :disabled="isBusy"
-            label="Skip & Advance"
+            label="Pular e Avançar"
             @click="handleDecision('approve', true)"
           />
         </template>
@@ -1191,7 +1191,7 @@ onUnmounted(() => {
             icon="i-lucide-check-circle-2"
             :loading="isBusy"
             :disabled="isBusy"
-            label="Approve & Continue"
+            label="Aprovar e Continuar"
             @click="handleDecision('approve', true)"
           />
           <UButton
@@ -1201,7 +1201,7 @@ onUnmounted(() => {
             variant="soft"
             icon="i-lucide-rotate-ccw"
             :disabled="isBusy"
-            label="Request Changes"
+            label="Solicitar Ajustes"
             @click="handleDecision('reject', true)"
           />
         </template>
@@ -1209,7 +1209,7 @@ onUnmounted(() => {
 
       <details class="pt-1 border-t border-dashed border-default">
         <summary class="text-[11px] text-muted cursor-pointer select-none hover:text-highlighted">
-          More actions (pause only / abort)
+          Mais ações (apenas pausar / abortar)
         </summary>
         <div class="flex flex-wrap gap-1.5 mt-2">
           <UButton
@@ -1217,7 +1217,7 @@ onUnmounted(() => {
             color="neutral"
             variant="outline"
             :disabled="isBusy"
-            label="Approve (Pause)"
+            label="Aprovar (Pausar)"
             @click="handleDecision('approve', false)"
           />
           <UButton
@@ -1225,7 +1225,7 @@ onUnmounted(() => {
             color="neutral"
             variant="outline"
             :disabled="isBusy"
-            label="Reject (Pause)"
+            label="Rejeitar (Pausar)"
             @click="handleDecision('reject', false)"
           />
           <UButton
@@ -1234,7 +1234,7 @@ onUnmounted(() => {
             variant="soft"
             icon="i-lucide-octagon-x"
             :disabled="isBusy"
-            label="Abort Run"
+            label="Abortar Execução"
             @click="handleDecision('abort', false)"
           />
         </div>

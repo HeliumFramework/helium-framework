@@ -26,11 +26,14 @@ export default defineNuxtConfig({
 
   app: {
     head: {
-      title: 'Helium Review Console',
+      htmlAttrs: {
+        lang: 'pt-BR'
+      },
+      title: 'Console de Revisão Helium',
       meta: [
         { name: 'viewport', content: 'width=device-width, initial-scale=1' },
         { name: 'theme-color', content: '#0f172a' },
-        { name: 'description', content: 'Local Spec-Driven Development review console and human gate workbench for Helium Framework.' }
+        { name: 'description', content: 'Console local de revisão SDD (Spec-Driven Development) e portões humanos para o Helium Framework.' }
       ],
       link: [
         { rel: 'manifest', href: '/manifest.webmanifest' },

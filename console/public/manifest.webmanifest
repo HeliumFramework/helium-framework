@@ -1,7 +1,8 @@
 {
-  "name": "Helium Review Console",
+  "name": "Console de Revisão Helium",
   "short_name": "Helium UI",
-  "description": "Local Spec-Driven Development review console and human gate workbench for Helium Framework.",
+  "lang": "pt-BR",
+  "description": "Console local de revisão SDD (Spec-Driven Development) e portões humanos para o Helium Framework.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#0f172a",

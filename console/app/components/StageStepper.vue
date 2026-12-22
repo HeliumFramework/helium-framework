@@ -20,13 +20,13 @@ function stageStatus(stageId: string): 'done' | 'failed' | 'active' | 'pending' 
 function stageLabel(status: 'done' | 'failed' | 'active' | 'pending'): string {
   switch (status) {
     case 'done':
-      return 'Completed'
+      return 'Concluído'
     case 'active':
-      return 'In Progress'
+      return 'Em Andamento'
     case 'failed':
-      return 'Failed'
+      return 'Falhou'
     default:
-      return 'Pending'
+      return 'Pendente'
   }
 }
 
@@ -112,17 +112,17 @@ const groupedSensors = computed(() => {
             icon="i-lucide-layers"
             class="cursor-help hover:ring-1 hover:ring-primary/50 transition-all"
           >
-            {{ completedSet.size }}/{{ stages.length }} stages
+            {{ completedSet.size }}/{{ stages.length }} estágios
           </UBadge>
 
           <template #content>
             <div class="w-80 p-3 space-y-2.5">
               <div class="flex items-center justify-between gap-2 pb-1.5 border-b border-default">
                 <span class="text-xs font-bold uppercase tracking-wider text-highlighted">
-                  Workflow Stages
+                  Estágios do Workflow
                 </span>
                 <span class="text-[11px] text-muted">
-                  {{ completedSet.size }} of {{ stages.length }} done
+                  {{ completedSet.size }} de {{ stages.length }} concluídos
                 </span>
               </div>
 
@@ -164,10 +164,10 @@ const groupedSensors = computed(() => {
                     <span class="font-mono">{{ st.id }}</span>
                     <span v-if="st.hasHumanGate" class="inline-flex items-center gap-1 text-primary">
                       <UIcon name="i-lucide-user-check" class="size-3" />
-                      Gate
+                      Portão
                     </span>
-                    <span v-if="st.attempts > 0">Attempt {{ st.attempts }}</span>
-                    <span v-if="st.sensorsTotal > 0">{{ st.sensorsPassed }}/{{ st.sensorsTotal }} sensors</span>
+                    <span v-if="st.attempts > 0">Tentativa {{ st.attempts }}</span>
+                    <span v-if="st.sensorsTotal > 0">{{ st.sensorsPassed }}/{{ st.sensorsTotal }} sensores</span>
                     <span v-if="st.durationMs > 0">{{ formatDuration(st.durationMs) }}</span>
                   </div>
                 </div>
@@ -184,26 +184,26 @@ const groupedSensors = computed(() => {
             icon="i-lucide-shield-check"
             class="cursor-help hover:ring-1 hover:ring-primary/50 transition-all"
           >
-            {{ telemetry.sensorsPassed }}/{{ telemetry.sensorsTotal }} sensors
+            {{ telemetry.sensorsPassed }}/{{ telemetry.sensorsTotal }} sensores
           </UBadge>
 
           <template #content>
             <div class="w-96 p-3 space-y-2.5">
               <div class="flex items-center justify-between gap-2 pb-1.5 border-b border-default">
                 <span class="text-xs font-bold uppercase tracking-wider text-highlighted">
-                  Evaluated Sensors
+                  Sensores Avaliados
                 </span>
                 <UBadge
                   :color="telemetry.sensorsTotal > 0 && telemetry.sensorsPassed === telemetry.sensorsTotal ? 'success' : 'neutral'"
                   variant="subtle"
                   size="xs"
                 >
-                  {{ telemetry.sensorsPassed }}/{{ telemetry.sensorsTotal }} passed
+                  {{ telemetry.sensorsPassed }}/{{ telemetry.sensorsTotal }} aprovados
                 </UBadge>
               </div>
 
               <p v-if="!telemetry.allSensors.length" class="text-xs text-muted py-2">
-                No sensors have run yet for this workflow.
+                Nenhum sensor foi executado ainda neste workflow.
               </p>
 
               <div v-else class="space-y-3 max-h-80 overflow-y-auto pr-0.5">

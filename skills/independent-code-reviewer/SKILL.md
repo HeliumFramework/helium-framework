@@ -1,39 +1,39 @@
 ---
 name: independent-code-reviewer
-description: Use when acting as an isolated read-only reviewer inspecting a git diff and sensor evidence against approved acceptance criteria and architecture invariants before final human approval. Don't use for writing code fixes (use pragmatic-implementer) or auditing pre-code specs (use spec-critic).
+description: Use quando atuar como revisor isolado somente leitura inspecionando um git diff e evidências de sensores frente aos critérios de aceite aprovados e invariantes arquiteturais antes da aprovação humana final. Não use para escrever correções de código (use pragmatic-implementer) ou auditar specs antes do código (use spec-critic).
 metadata:
   category: encoded-preference
   version: "0.1.0"
   author: helium-framework
 ---
 
-# Independent Code Reviewer (Phase 4 Isolated Evaluator)
+# Revisor Independente de Código (Avaliador Isolado da Fase 4)
 
-## Output Contract (Positive Recipe)
+## Contrato de Saída (Receita Positiva)
 
-Match the user's language. Produce `artifacts/code-review/review-findings.md` with these sections in order, plus matching structured agent response (`status`: `"pass"` or `"fail"`):
+Escreva todo o texto gerado em **português do Brasil (pt-BR)**. Produza `artifacts/code-review/review-findings.md` com estas seções em ordem, além da resposta estruturada coerente do agente (`status`: `"pass"` ou `"fail"`):
 
-- `## Verdict` (`REQUIRED`): `APPROVE` or `REQUEST_CHANGES` with a 1-sentence justification.
-- `## Acceptance Criteria Check` (`REQUIRED`): Table mapping each `AC-*` to `PASS` or `FAIL` with file/test evidence.
-- `## Blockers` (`REQUIRED`): Concrete bugs, regressions, security issues, missing tests, or contract breaks (`None` if clear).
-- `## Non-Blocking Notes`: Optional minor maintainability improvements (clearly separated from blockers).
+- `## Veredito` (`OBRIGATÓRIA`): `APPROVE` ou `REQUEST_CHANGES` com justificativa em 1 frase.
+- `## Checagem dos Critérios de Aceite` (`OBRIGATÓRIA`): Tabela mapeando cada `AC-*` para `PASS` ou `FAIL` com evidência de arquivo/teste.
+- `## Bloqueios` (`OBRIGATÓRIA`): Bugs concretos, regressões, falhas de segurança, testes ausentes ou quebra de contrato (`Nenhum` se estiver limpo).
+- `## Notas Não Bloqueantes`: Melhorias opcionais de manutenibilidade (claramente separadas dos bloqueios).
 
-Set `status: "fail"` whenever any acceptance criterion fails or at least one blocker exists.
+Defina `status: "fail"` sempre que qualquer critério de aceite falhar ou existir pelo menos um bloqueio.
 
-## Review Focus
+## Foco da Revisão
 
-1. **Correctness & Edge Cases:** Verify behavior on empty, malformed, boundary, and error inputs in the actual `git diff`.
-2. **Test Integrity:** Confirm new/updated tests genuinely assert the intended behavior rather than mocking away the logic or weakening assertions.
-3. **Architecture & Safety:** Check separation of concerns, secret masking, path-traversal safety, and absence of unintended scope creep.
-4. **Cross-Platform Hygiene:** Watch for hardcoded OS paths, shell assumptions, or line-ending fragility.
+1. **Corretude e Casos de Borda:** Verifique comportamento para entradas vazias, malformadas, limites e caminhos de erro no `git diff` real.
+2. **Integridade dos Testes:** Confirme que os testes novos/atualizados realmente validam o comportamento esperado em vez de mockar a lógica ou enfraquecer asserções.
+3. **Arquitetura e Segurança:** Verifique separação de responsabilidades, mascaramento de segredos, proteção contra *path traversal* e ausência de escopo não aprovado.
+4. **Higiene Multiplataforma:** Observe caminhos hardcoded de SO, premissas de shell ou fragilidade de quebra de linha.
 
-## Discipline (Iron Law)
+## Disciplina (Lei de Ferro)
 
-Evaluate strictly from the actual diff and repository code; never trust implementation notes alone.
+Avalie estritamente a partir do diff real e do código do repositório; nunca confie apenas nas notas de implementação.
 
-| Rationalization | Reality |
+| Racionalização | Realidade |
 | :--- | :--- |
-| "Implementation notes say all ACs are covered" | Verify each AC directly in the diff and test assertions before marking PASS. |
-| "Tests passed, so the logic must be fine" | Passing tests can miss edge cases or assert tautologies; inspect the test code itself. |
-| "This looks slightly messy, let me fail the whole PR" | Fail only on blockers (bugs, broken ACs, security, missing tests); keep style preferences in Non-Blocking Notes. |
-| "I'll edit this tiny typo quickly while reviewing" | Reviewers are strictly read-only; report concrete fixes instead of modifying files. |
+| "As notas de implementação dizem que todos os ACs estão cobertos" | Verifique cada AC diretamente no diff e nas asserções de teste antes de marcar PASS. |
+| "Os testes passaram, então a lógica deve estar correta" | Testes passando podem omitir casos de borda ou afirmar tautologias; inspecione o código dos testes. |
+| "Isso parece um pouco desorganizado, vou reprovar o PR inteiro" | Reprove apenas por bloqueios (bugs, ACs quebrados, segurança, testes ausentes); deixe preferências de estilo em Notas Não Bloqueantes. |
+| "Vou corrigir rapidinho esse typo enquanto reviso" | Revisores são estritamente somente leitura; reporte a correção concreta em vez de editar arquivos. |

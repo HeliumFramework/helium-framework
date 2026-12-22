@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://helium.dev/schemas/workflow.v1.schema.json",
   "title": "Helium Workflow v1alpha1",
-  "description": "Declarative contract for language-agnostic deterministic and non-deterministic harness workflows.",
+  "description": "Contrato declarativo independente de linguagem para workflows determinísticos e não determinísticos no Helium.",
   "type": "object",
   "required": ["apiVersion", "kind", "metadata", "stages"],
   "additionalProperties": false,
@@ -71,12 +71,12 @@
     "mcp_servers": {
       "type": "object",
       "additionalProperties": { "$ref": "#/$defs/mcpServer" },
-      "description": "External MCP (Model Context Protocol) tool servers usable by 'kind: mcp' steps and sensors."
+      "description": "Servidores externos MCP (Model Context Protocol) utilizáveis por etapas e sensores 'kind: mcp'."
     },
     "skill_paths": {
       "type": "array",
       "items": { "type": "string", "minLength": 1 },
-      "description": "Optional explicit directories searched (in order, before .helium/skills and .agents/skills) for declarative agentic skills (<name>/SKILL.md)."
+      "description": "Diretórios explícitos opcionais pesquisados (em ordem, antes de .helium/skills e .agents/skills) para skills agênticas declarativas (<nome>/SKILL.md)."
     },
     "stages": {
       "type": "array",
@@ -98,13 +98,13 @@
         "binary": {
           "type": "string",
           "minLength": 1,
-          "description": "Optional explicit executable path overriding the runtime binary name."
+          "description": "Caminho explícito opcional do executável sobrescrevendo o nome do binário do runtime."
         },
         "image": { "type": "string", "minLength": 1 },
         "network": {
           "type": "string",
           "default": "none",
-          "description": "Container network mode (defaults to 'none' for isolation)."
+          "description": "Modo de rede do container (padrão 'none' para isolamento)."
         },
         "workdir": {
           "type": "string",
@@ -204,7 +204,7 @@
       "type": "string",
       "enum": ["portable", "system", "sh", "bash", "pwsh", "powershell", "cmd"],
       "default": "portable",
-      "description": "Shell engine for 'run' commands. Defaults to 'portable' (built-in cross-platform deno_task_shell)."
+      "description": "Motor de shell para comandos 'run'. O padrão é 'portable' (deno_task_shell multiplataforma embutido)."
     },
     "expectExit": {
       "oneOf": [
@@ -224,22 +224,22 @@
           "type": "array",
           "minItems": 1,
           "items": { "type": "string" },
-          "description": "Direct process argument vector executed without any shell (mutually exclusive with 'run' and 'shell')."
+          "description": "Vetor direto de argumentos executado sem shell (mutuamente exclusivo com 'run' e 'shell')."
         },
         "shell": { "$ref": "#/$defs/shellMode" },
         "server": {
           "type": "string",
           "minLength": 1,
-          "description": "MCP server name declared under workflow 'mcp_servers' (required when kind is 'mcp')."
+          "description": "Nome do servidor MCP declarado em 'mcp_servers' no workflow (obrigatório quando kind é 'mcp')."
         },
         "tool": {
           "type": "string",
           "minLength": 1,
-          "description": "MCP tool name to invoke via tools/call (required when kind is 'mcp')."
+          "description": "Nome da ferramenta MCP a invocar via tools/call (obrigatório quando kind é 'mcp')."
         },
         "arguments": {
           "type": "object",
-          "description": "JSON arguments object passed to the MCP tool (only valid when kind is 'mcp')."
+          "description": "Objeto JSON de argumentos passado à ferramenta MCP (válido apenas quando kind é 'mcp')."
         },
         "expect_exit": { "$ref": "#/$defs/expectExit" },
         "timeout": { "type": "string", "pattern": "^[0-9]+(ms|s|m|h)$" },
@@ -259,7 +259,7 @@
             "type": "string",
             "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
           },
-          "description": "Explicit agentic skills (agentskills.io) injected into this agent step or isolated sensor."
+          "description": "Skills agênticas explícitas (agentskills.io) injetadas nesta etapa de agente ou sensor isolado."
         },
         "prompt": { "type": "string" },
         "inputs": {
@@ -347,7 +347,7 @@
             "type": "string",
             "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
           },
-          "description": "Optional stage-level agentic skills inherited strictly by agent steps (never inherited by sensors)."
+          "description": "Skills agênticas opcionais no nível do estágio herdadas estritamente por etapas de agente (nunca herdadas por sensores)."
         },
         "immutable_paths": {
           "type": "array",

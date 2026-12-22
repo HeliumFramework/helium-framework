@@ -1,50 +1,50 @@
 ---
 name: discovery-analyst
-description: Use when analyzing a codebase against an approved intent or feature brief to map affected modules, dependencies, technical risks, and open technical questions before writing a tech spec. Don't use for human intent interviews (use intent-capture), writing detailed specs (use tech-spec-architect), or editing code (use pragmatic-implementer).
+description: Use quando analisar um repositório frente a uma intenção aprovada ou brief de demanda para mapear módulos afetados, dependências, riscos técnicos e dúvidas técnicas em aberto antes de escrever a tech spec. Não use para entrevistas de intenção humana (use intent-capture), redação detalhada de especificação (use tech-spec-architect) ou edição de código (use pragmatic-implementer).
 metadata:
   category: encoded-preference
   version: "0.1.0"
   author: helium-framework
 ---
 
-# Discovery Analyst (Phase 1)
+# Analista de Discovery (Fase 1)
 
-## Output Contract (Positive Recipe)
+## Contrato de Saída (Receita Positiva)
 
-Match the user's language. Produce two artifacts in `artifacts/discovery/`:
+Escreva todo o texto gerado em **português do Brasil (pt-BR)**, salvo instrução explícita em contrário do usuário. Produza dois artefatos em `artifacts/discovery/`:
 
-1. `discovery.md` with these sections in order:
-   - `## Scope Alignment` (`REQUIRED`): 2 to 4 lines linking the approved intent to the repository reality.
-   - `## Affected Areas` (`REQUIRED`): Exact file paths, modules, and public contracts touched or read.
-   - `## Existing Patterns & Reuse` (`REQUIRED`): Current conventions, helpers, and tests to follow instead of reinventing.
-   - `## Technical Risks & Dependencies` (`REQUIRED`): Concrete risks (breaking changes, performance, security, cross-OS, migrations) with evidence.
-   - `## Macro Plan` (`REQUIRED`): High-level sequence of work without low-level code patches.
+1. `discovery.md` com estas seções em ordem:
+   - `## Alinhamento de Escopo` (`OBRIGATÓRIA`): 2 a 4 linhas conectando a intenção aprovada à realidade do repositório.
+   - `## Áreas Afetadas` (`OBRIGATÓRIA`): Caminhos exatos de arquivos, módulos e contratos públicos lidos ou impactados.
+   - `## Padrões Existentes e Reúso` (`OBRIGATÓRIA`): Convenções atuais, helpers e testes a seguir em vez de reinventar.
+   - `## Riscos Técnicos e Dependências` (`OBRIGATÓRIA`): Riscos concretos (quebra de compatibilidade, desempenho, segurança, multiplataforma, migrações) com evidência.
+   - `## Plano Macro` (`OBRIGATÓRIA`): Sequência de trabalho em alto nível, sem patches de código detalhados.
 
-2. `open-questions.json` (valid JSON object):
+2. `open-questions.json` (objeto JSON válido):
 ```json
 {
   "questions": [
     {
       "id": "TQ1",
-      "question": "Technical decision requiring human confirmation",
-      "impact": "Why it changes architecture or effort",
-      "recommended": "Default technical choice"
+      "question": "Decisão técnica que exige confirmação humana",
+      "impact": "Por que altera arquitetura ou esforço",
+      "recommended": "Escolha técnica padrão recomendada"
     }
   ]
 }
 ```
-Use `{"questions": []}` when no blocking technical ambiguities exist.
+Use `{"questions": []}` quando não houver ambiguidades técnicas bloqueantes.
 
-## Procedure
+## Procedimento
 
-1. Read the approved `intent.md` (or `feature_brief`), `repo-snapshot`, and any `.helium/context/` guides first.
-2. Verify every file path, symbol, or command directly in the repository before citing it; never guess paths from memory.
-3. Identify existing test suites, linters, and protected contracts (`immutable_paths` candidates) that guard the affected area.
-4. If prior human review feedback exists, resolve every point explicitly in `discovery.md`.
+1. Leia primeiro o `intent.md` aprovado (ou `feature_brief`), o `repo-snapshot` e eventuais guias em `.helium/context/`.
+2. Verifique cada caminho de arquivo, símbolo ou comando diretamente no repositório antes de citá-lo; nunca chute caminhos de memória.
+3. Identifique suítes de testes, linters e contratos protegidos (candidatos a `immutable_paths`) que protegem a área afetada.
+4. Se houver feedback humano de revisão anterior, resolva cada ponto explicitamente em `discovery.md`.
 
-## Gotchas
+## Pontos de Atenção
 
-- Never modify repository source files during discovery; this phase is strictly read-only analysis.
-- Do not copy full directory trees into `discovery.md`; cite only the files and boundaries relevant to the change.
-- Separate verified facts (`file:line` or manifest evidence) from hypotheses; mark any unverified assumption explicitly.
-- Keep `open-questions.json` strictly for decisions that cannot be settled by reading the codebase.
+- Nunca modifique arquivos-fonte do repositório durante o discovery; esta fase é estritamente de análise somente leitura.
+- Não copie árvores inteiras de diretórios em `discovery.md`; cite apenas os arquivos e fronteiras relevantes à mudança.
+- Separe fatos verificados (`arquivo:linha` ou evidência em manifestos) de hipóteses; marque explicitamente qualquer premissa não verificada.
+- Reserve `open-questions.json` estritamente para decisões que não podem ser resolvidas lendo o código-fonte.

@@ -54,10 +54,10 @@ const prettyJson = computed(() => {
   <div v-if="mode === 'criteria' && parsed" class="space-y-3">
     <div class="flex items-center justify-between">
       <h3 class="text-base font-bold text-highlighted">
-        Acceptance Criteria
+        Critérios de Aceite
       </h3>
       <UBadge color="primary" variant="subtle">
-        {{ parsed.criteria.length }} criteria
+        {{ parsed.criteria.length }} critérios
       </UBadge>
     </div>
 
@@ -75,7 +75,7 @@ const prettyJson = computed(() => {
         </p>
       </div>
       <div v-if="item.verification" class="rounded-md bg-muted/40 border border-default px-3 py-2 text-xs text-toned">
-        <span class="block text-[10px] font-bold uppercase tracking-wider text-muted mb-1">Verification Method</span>
+        <span class="block text-[10px] font-bold uppercase tracking-wider text-muted mb-1">Método de Verificação</span>
         <span class="font-mono break-words">{{ item.verification }}</span>
       </div>
     </div>
@@ -87,13 +87,13 @@ const prettyJson = computed(() => {
       :color="auditPassed ? 'success' : 'error'"
       variant="subtle"
       :icon="auditPassed ? 'i-lucide-shield-check' : 'i-lucide-shield-alert'"
-      :title="`Independent Spec Audit: ${String(parsed.status || parsed.verdict).toUpperCase()}`"
+      :title="`Auditoria Independente da Spec: ${auditPassed ? 'APROVADA' : 'REPROVADA'}`"
       :description="parsed.summary || ''"
     />
 
     <div v-if="auditFindings.length" class="space-y-2">
       <h4 class="text-xs font-bold uppercase tracking-wider text-muted">
-        Findings ({{ auditFindings.length }})
+        Apontamentos ({{ auditFindings.length }})
       </h4>
       <div
         v-for="(finding, idx) in auditFindings"
@@ -109,7 +109,7 @@ const prettyJson = computed(() => {
       color="success"
       variant="soft"
       icon="i-lucide-check-circle-2"
-      title="No blocking findings reported"
+      title="Nenhum apontamento bloqueante encontrado"
     />
   </div>
 
@@ -120,7 +120,7 @@ const prettyJson = computed(() => {
       color="success"
       variant="subtle"
       icon="i-lucide-check-circle-2"
-      title="Clarification complete (ready_for_approval: true)"
+      title="Clarificação concluída (ready_for_approval: true)"
     />
 
     <div
@@ -137,15 +137,15 @@ const prettyJson = computed(() => {
         </p>
       </div>
       <p v-if="q.impact" class="text-xs text-muted">
-        <strong>Impact:</strong> {{ q.impact }}
+        <strong>Impacto:</strong> {{ q.impact }}
       </p>
       <div v-if="q.recommended" class="text-xs text-success bg-success/10 border border-success/30 rounded-md px-2.5 py-1.5">
-        <strong>Recommended:</strong> {{ q.recommended }}
+        <strong>Recomendado:</strong> {{ q.recommended }}
       </div>
     </div>
 
     <p v-if="!parsed.questions.length" class="text-sm text-muted">
-      No pending questions in this artifact.
+      Nenhuma pergunta pendente neste artefato.
     </p>
   </div>
 
@@ -155,12 +155,12 @@ const prettyJson = computed(() => {
       :color="String(parsed.decision).toLowerCase() === 'approve' ? 'success' : 'warning'"
       variant="subtle"
       icon="i-lucide-user-check"
-      :title="`Human Decision: ${String(parsed.decision).toUpperCase()} (${parsed.stage_id} · attempt ${parsed.attempt})`"
+      :title="`Decisão Humana: ${String(parsed.decision).toUpperCase()} (${parsed.stage_id} · tentativa ${parsed.attempt})`"
       :description="parsed.decided_at || ''"
     />
     <MarkdownViewer v-if="parsed.comment" :content="String(parsed.comment)" />
     <p v-else class="text-sm text-muted">
-      No review comment recorded.
+      Nenhum comentário de revisão registrado.
     </p>
   </div>
 

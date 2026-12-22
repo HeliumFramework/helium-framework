@@ -146,7 +146,7 @@ fn cli_init_scaffolds_valid_workflow_skills_and_deterministic_context() {
 
     let diff_content =
         fs::read_to_string(tmp.path().join(".helium/context/drift-diff.md")).expect("drift diff");
-    assert!(diff_content.contains("MODIFIED `Cargo.toml`"));
+    assert!(diff_content.contains("MODIFICADO `Cargo.toml`"));
 
     // Generated refresh workflow must also pass `helium validate`
     let val_refresh = Command::new(helium_bin())

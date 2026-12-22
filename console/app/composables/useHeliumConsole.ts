@@ -10,12 +10,12 @@ import type {
 
 export function humanStatusLabel(status: RunStatus | string): string {
   const labels: Record<string, string> = {
-    waiting_human: 'Needs Review',
-    completed: 'Completed',
-    running: 'Running',
-    pending: 'Pending',
-    failed: 'Failed',
-    aborted: 'Aborted'
+    waiting_human: 'Aguardando Revisão',
+    completed: 'Concluída',
+    running: 'Em Execução',
+    pending: 'Pendente',
+    failed: 'Falhou',
+    aborted: 'Abortada'
   }
   return labels[status] || status
 }
@@ -55,7 +55,7 @@ export function formatTokens(n?: number | null): string {
 }
 
 export function shortFileName(relPath: string): string {
-  if (relPath === '__review_bundle__') return 'Gate Summary'
+  if (relPath === '__review_bundle__') return 'Resumo do Gate'
   const parts = relPath.split('/')
   return parts[parts.length - 1] || relPath
 }
@@ -187,27 +187,27 @@ export function computePrimaryStageArtifacts(data: RunDetailResponse | null): st
 export function useHeliumApi() {
   async function fetchRuns(): Promise<RunSummary[]> {
     const res = await fetch('/api/runs', { cache: 'no-store' })
-    if (!res.ok) throw new Error(`Failed to load runs (${res.status})`)
+    if (!res.ok) throw new Error(`Falha ao carregar execuções (${res.status})`)
     return await res.json()
   }
 
   async function fetchRunDetail(runId: string): Promise<RunDetailResponse> {
     const res = await fetch(`/api/runs/${encodeURIComponent(runId)}`, { cache: 'no-store' })
-    if (!res.ok) throw new Error(`Failed to load run ${runId} (${res.status})`)
+    if (!res.ok) throw new Error(`Falha ao carregar execução ${runId} (${res.status})`)
     return await res.json()
   }
 
   async function fetchArtifactText(runId: string, relPath: string): Promise<string> {
     const url = `/api/runs/${encodeURIComponent(runId)}/artifact?path=${encodeURIComponent(relPath)}`
     const res = await fetch(url, { cache: 'no-store' })
-    if (!res.ok) throw new Error(`Error loading artifact (${res.status})`)
+    if (!res.ok) throw new Error(`Erro ao carregar artefato (${res.status})`)
     return await res.text()
   }
 
   async function fetchRunTrace(runId: string, after = 0): Promise<RunTraceResponse> {
     const url = `/api/runs/${encodeURIComponent(runId)}/trace?after=${after}`
     const res = await fetch(url, { cache: 'no-store' })
-    if (!res.ok) throw new Error(`Failed to load trace (${res.status})`)
+    if (!res.ok) throw new Error(`Falha ao carregar trace (${res.status})`)
     return await res.json()
   }
 
@@ -227,7 +227,7 @@ export function useHeliumApi() {
     })
     const data = await res.json()
     if (!res.ok) {
-      throw new Error(data.error || `Review submission failed (${res.status})`)
+      throw new Error(data.error || `Falha ao enviar decisão (${res.status})`)
     }
     return data
   }
@@ -243,7 +243,7 @@ export function useHeliumApi() {
     })
     const data = await res.json()
     if (!res.ok) {
-      throw new Error(data.error || `Retry failed (${res.status})`)
+      throw new Error(data.error || `Falha ao reexecutar estágio (${res.status})`)
     }
     return data
   }
@@ -256,7 +256,7 @@ export function useHeliumApi() {
     })
     const data = await res.json()
     if (!res.ok) {
-      throw new Error(data.error || `Abort failed (${res.status})`)
+      throw new Error(data.error || `Falha ao abortar execução (${res.status})`)
     }
     return data
   }

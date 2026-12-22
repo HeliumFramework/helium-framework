@@ -17,9 +17,9 @@ const lineCount = computed(() => (props.content ? props.content.split('\n').leng
 async function copyContent() {
   try {
     await navigator.clipboard.writeText(props.content || '')
-    toast.add({ title: 'Copied to clipboard', color: 'success', icon: 'i-lucide-check' })
+    toast.add({ title: 'Copiado para a área de transferência', color: 'success', icon: 'i-lucide-check' })
   } catch {
-    toast.add({ title: 'Could not access clipboard', color: 'warning', icon: 'i-lucide-alert-triangle' })
+    toast.add({ title: 'Não foi possível acessar a área de transferência', color: 'warning', icon: 'i-lucide-alert-triangle' })
   }
 }
 </script>
@@ -34,7 +34,7 @@ async function copyContent() {
         />
         <span class="font-mono text-xs text-muted truncate">{{ path }}</span>
         <UBadge color="neutral" variant="soft" size="xs">
-          {{ lineCount }} lines
+          {{ lineCount }} linhas
         </UBadge>
       </div>
 
@@ -44,14 +44,14 @@ async function copyContent() {
             size="xs"
             :variant="viewMode === 'formatted' ? 'soft' : 'ghost'"
             :color="viewMode === 'formatted' ? 'primary' : 'neutral'"
-            label="Formatted"
+            label="Formatado"
             @click="viewMode = 'formatted'"
           />
           <UButton
             size="xs"
             :variant="viewMode === 'raw' ? 'soft' : 'ghost'"
             :color="viewMode === 'raw' ? 'primary' : 'neutral'"
-            label="Raw"
+            label="Bruto"
             @click="viewMode = 'raw'"
           />
         </div>
@@ -60,7 +60,7 @@ async function copyContent() {
           color="neutral"
           variant="outline"
           icon="i-lucide-copy"
-          label="Copy"
+          label="Copiar"
           @click="copyContent"
         />
       </div>
@@ -69,7 +69,7 @@ async function copyContent() {
     <div class="p-5 sm:p-6 min-w-0">
       <div v-if="loading" class="flex items-center gap-2 text-sm text-muted py-8">
         <UIcon name="i-lucide-loader-circle" class="size-4 animate-spin text-primary" />
-        <span>Loading artifact...</span>
+        <span>Carregando artefato...</span>
       </div>
 
       <pre

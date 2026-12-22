@@ -1,8 +1,8 @@
-# Helium Go SDK
+# SDK Go do Helium
 
-Thin, zero-dependency Go wrapper around the Helium Rust CLI (`helium`) and the `helium.agent/v1alpha1` protocol.
+Wrapper fino em Go, sem dependências externas, para a CLI em Rust do Helium (`helium`) e para o protocolo `helium.agent/v1alpha1`.
 
-## Quickstart
+## Início Rápido
 
 ```go
 package main

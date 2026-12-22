@@ -18,9 +18,9 @@ Interface web SDD (*Spec-Driven Development*) em **Nuxt 4 + Nuxt UI v4** (SPA es
 
 ## Recursos principais da interface
 
-* **Popovers de telemetria:** passe o mouse em `X/Y stages` e `X/Y sensors` para inspecionar todos os estágios e cada sensor avaliado sem sair do documento.
+* **Popovers de telemetria:** passe o mouse em `X/Y estágios` e `X/Y sensores` para inspecionar todos os estágios e cada sensor avaliado sem sair do documento.
 * **Painel de revisão em chat:** histórico cronológico de tentativas, decisões humanas e perguntas clicáveis com compositor fixo no rodapé (`Ctrl+Enter` envia) e **ditado por voz** nativo via Web Speech API (suportado apenas no Google Chrome e Microsoft Edge, com alternância `pt-BR` / `en-US`).
-* **Modo Verboso sob demanda (`Verbose`):** transmite ao vivo (`GET /api/runs/:id/trace?after=N`) raciocínio, comandos executados e alterações de arquivos registrados em `trace.jsonl` (sempre mascarado pelo `SecretMasker`).
+* **Modo Verboso sob demanda (`Verboso`):** transmite ao vivo (`GET /api/runs/:id/trace?after=N`) raciocínio, comandos executados e alterações de arquivos registrados em `trace.jsonl` (sempre mascarado pelo `SecretMasker`).
 
 ## Build de produção embutido no binário Rust
 

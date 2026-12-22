@@ -1,60 +1,60 @@
 ---
 name: intent-capture
-description: Use when starting a new feature or engineering change from a brief to clarify human intent, non-goals, constraints, and observable success criteria before technical discovery. Don't use for trivial one-line edits, bug reproduction (use tdd-bugfix), or technical architecture design (use tech-spec-architect).
+description: Use quando iniciar uma nova funcionalidade ou mudança de engenharia a partir de um brief para esclarecer intenção humana, não-objetivos, restrições e critérios observáveis de sucesso antes do discovery técnico. Não use para edições triviais de uma linha, reprodução de bugs (use tdd-bugfix) ou desenho de arquitetura técnica (use tech-spec-architect).
 metadata:
   category: encoded-preference
   version: "0.1.0"
   author: helium-framework
 ---
 
-# Intent Capture (Phase 0)
+# Captura de Intenção (Fase 0)
 
-## Output Contract (Positive Recipe)
+## Contrato de Saída (Receita Positiva)
 
-Match the user's language in all generated text. Produce exactly two artifacts in `artifacts/intent/`:
+Escreva todo o texto gerado em **português do Brasil (pt-BR)**, salvo instrução explícita em contrário do usuário. Produza exatamente dois artefatos em `artifacts/intent/`:
 
-1. `intent.md` with these sections in order:
-   - `## Problem` (`REQUIRED`): Current pain point or opportunity in 2 to 4 lines.
-   - `## Objective & Success Criteria` (`REQUIRED`): Observable outcomes that prove completion.
-   - `## Non-Goals (Out of Scope)` (`REQUIRED`): Explicit boundaries of what will NOT be built now.
-   - `## Constraints` (`REQUIRED`): Deadlines, security, compatibility, compliance, or budget limits.
-   - `## Confirmed Decisions` (`REQUIRED`): Choices explicitly confirmed by the human during this interview.
-   - `## Open Assumptions`: Present only while unanswered questions remain.
+1. `intent.md` com estas seções em ordem:
+   - `## Problema` (`OBRIGATÓRIA`): Dor atual ou oportunidade em 2 a 4 linhas.
+   - `## Objetivo e Critérios de Sucesso` (`OBRIGATÓRIA`): Resultados observáveis que comprovam a conclusão.
+   - `## Fora de Escopo (Não-Objetivos)` (`OBRIGATÓRIA`): Fronteiras explícitas do que NÃO será construído agora.
+   - `## Restrições` (`OBRIGATÓRIA`): Prazos, segurança, compatibilidade, conformidade ou limites de orçamento.
+   - `## Decisões Confirmadas` (`OBRIGATÓRIA`): Escolhas confirmadas explicitamente pelo humano durante esta entrevista.
+   - `## Premissas Abertas`: Presente apenas enquanto restarem perguntas sem resposta.
 
-2. `questions.json` (valid JSON object):
+2. `questions.json` (objeto JSON válido):
 ```json
 {
   "ready_for_approval": false,
   "questions": [
     {
       "id": "Q1",
-      "question": "Short high-impact question?",
-      "options": ["Recommended default", "Alternative option"],
-      "recommended": "Recommended default"
+      "question": "Pergunta curta de alto impacto?",
+      "options": ["Padrão recomendado", "Opção alternativa"],
+      "recommended": "Padrão recomendado"
     }
   ]
 }
 ```
 
-## Channel Adaptation
+## Adaptação de Canal
 
-- If `HELIUM_RUN_ID` is set (running inside the Helium engine): write `intent.md` and `questions.json` and end the turn so the `human_gate` in `helium ui` or CLI can collect answers and resume.
-- Otherwise (interactive chat in Codex, Kiro, Claude Code, or OpenCode): ask at most 3 questions per round directly to the human; once confirmed, write the final `intent.md` and `questions.json` with `"ready_for_approval": true` and `"questions": []`.
+- Se `HELIUM_RUN_ID` estiver definido (executando dentro do motor Helium): grave `intent.md` e `questions.json` e encerre o turno para que o `human_gate` na `helium ui` ou CLI colete as respostas e retome o fluxo.
+- Caso contrário (chat interativo no Codex, Kiro, Claude Code ou OpenCode): faça no máximo 3 perguntas por rodada diretamente ao humano; após a confirmação, grave `intent.md` e `questions.json` finais com `"ready_for_approval": true` e `"questions": []`.
 
-## Procedure
+## Procedimento
 
-1. Read the initial brief and any existing project context guides (`AGENTS.md`, `.helium/context/`) to avoid asking obvious questions about the stack.
-2. If prior human feedback exists, move every answered item into `## Confirmed Decisions` and remove resolved questions from `questions.json`.
-3. Ask only questions whose answer materially changes scope, user behavior, or success criteria. Limit to **1 to 3 questions per round**, always proposing a concrete `recommended` default.
-4. When no blocking ambiguities remain and non-goals plus success criteria are clear, set `"ready_for_approval": true` and `"questions": []`.
+1. Leia o brief inicial e eventuais guias de contexto do projeto (`AGENTS.md`, `.helium/context/`) para evitar perguntas óbvias sobre a stack.
+2. Se houver feedback humano anterior, mova cada item respondido para `## Decisões Confirmadas` e remova as perguntas resolvidas de `questions.json`.
+3. Faça apenas perguntas cuja resposta altere materialmente o escopo, o comportamento para o usuário ou os critérios de sucesso. Limite-se a **1 a 3 perguntas por rodada**, sempre propondo um padrão concreto em `recommended`.
+4. Quando não restarem ambiguidades bloqueantes e os não-objetivos + critérios de sucesso estiverem claros, defina `"ready_for_approval": true` e `"questions": []`.
 
-## Discipline (Iron Law)
+## Disciplina (Lei de Ferro)
 
-Never design technical architecture, pick libraries, or write code during Intent Capture, and never silently invent business requirements.
+Nunca desenhe arquitetura técnica, escolha bibliotecas ou escreva código durante a Captura de Intenção, e nunca invente silenciosamente regras de negócio.
 
-| Rationalization | Reality |
+| Racionalização | Realidade |
 | :--- | :--- |
-| "The brief already looks obvious" | Confirm at least non-goals and observable success criteria before marking ready. |
-| "I'll draft the architecture now to save time" | Technical design belongs to `tech-spec-architect`; keep Phase 0 focused on human intent. |
-| "Better ask 10 questions at once to be thorough" | Long questionnaires stall humans; prioritize the top 1 to 3 blocking decisions. |
-| "I'll assume the missing business rule" | Unconfirmed assumptions become rework in implementation; surface them as options with a default. |
+| "O brief já parece óbvio" | Confirme ao menos os não-objetivos e critérios observáveis de sucesso antes de marcar como pronto. |
+| "Vou rascunhar a arquitetura agora para ganhar tempo" | Desenho técnico pertence ao `tech-spec-architect`; mantenha a Fase 0 focada na intenção humana. |
+| "Melhor fazer 10 perguntas de uma vez para ser completo" | Questionários longos travam o humano; priorize de 1 a 3 decisões bloqueantes por rodada. |
+| "Vou assumir a regra de negócio que faltou" | Premissas não confirmadas viram retrabalho na implementação; explicite-as como opções com recomendação. |

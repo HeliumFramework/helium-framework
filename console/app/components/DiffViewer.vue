@@ -30,7 +30,7 @@ const files = computed<DiffFileBlock[]>(() => {
       continue
     }
     if (!current) {
-      current = { title: 'Patch Changes', adds: 0, dels: 0, lines: [] }
+      current = { title: 'Alterações do Patch', adds: 0, dels: 0, lines: [] }
     }
     if (line.startsWith('+++') || line.startsWith('---') || line.startsWith('index ')) {
       current.lines.push({ kind: 'meta', text: line })
@@ -69,7 +69,7 @@ function lineClass(kind: DiffLine['kind']): string {
 
 <template>
   <div v-if="!files.length" class="text-sm text-muted font-mono">
-    Diff is empty (no changes recorded).
+    Diff vazio (nenhuma alteração registrada).
   </div>
 
   <div v-else class="space-y-4">

@@ -27,7 +27,7 @@ const entries = computed<TimelineEntry[]>(() => {
       return {
         key: `${idx}-${kind}`,
         time,
-        title: `Step ${ev.step_id} (${ev.stage_id})`,
+        title: `Etapa ${ev.step_id} (${ev.stage_id})`,
         detail: `${stats ? `[${stats}] ` : ''}${ev.stdout_preview || ''}`,
         color: ev.passed ? 'success' : 'error',
         icon: ev.passed ? 'i-lucide-check-circle-2' : 'i-lucide-x-circle'
@@ -38,7 +38,7 @@ const entries = computed<TimelineEntry[]>(() => {
       return {
         key: `${idx}-${kind}`,
         time,
-        title: `Sensor ${ev.report.sensor_id} · ${ev.report.passed ? 'PASS' : 'FAIL'}`,
+        title: `Sensor ${ev.report.sensor_id} · ${ev.report.passed ? 'APROVADO' : 'FALHOU'}`,
         detail: `${formatDuration(ev.report.duration_ms)} · ${ev.report.summary || ''}`,
         color: ev.report.passed ? 'success' : 'error',
         icon: ev.report.passed ? 'i-lucide-shield-check' : 'i-lucide-shield-alert'
@@ -49,7 +49,7 @@ const entries = computed<TimelineEntry[]>(() => {
       return {
         key: `${idx}-${kind}`,
         time,
-        title: `Human Gate Opened · ${ev.stage_id} (attempt ${ev.attempt})`,
+        title: `Portão Humano Aberto · ${ev.stage_id} (tentativa ${ev.attempt})`,
         detail: ev.review_bundle_path || '',
         color: 'warning',
         icon: 'i-lucide-hand'
@@ -61,7 +61,7 @@ const entries = computed<TimelineEntry[]>(() => {
       return {
         key: `${idx}-${kind}`,
         time,
-        title: `Human Decision: ${String(ev.decision.decision).toUpperCase()} (${ev.decision.stage_id})`,
+        title: `Decisão Humana: ${String(ev.decision.decision).toUpperCase()} (${ev.decision.stage_id})`,
         detail: ev.decision.comment || '',
         color: isApprove ? 'success' : 'warning',
         icon: 'i-lucide-user-check'
@@ -72,7 +72,7 @@ const entries = computed<TimelineEntry[]>(() => {
       return {
         key: `${idx}-${kind}`,
         time,
-        title: 'Run Failed',
+        title: 'Execução Falhou',
         detail: ev.reason || '',
         color: 'error',
         icon: 'i-lucide-alert-octagon'
@@ -83,7 +83,7 @@ const entries = computed<TimelineEntry[]>(() => {
       return {
         key: `${idx}-${kind}`,
         time,
-        title: kind === 'run_completed' ? 'Run Completed' : `Stage Completed · ${ev.stage_id}`,
+        title: kind === 'run_completed' ? 'Execução Concluída' : `Estágio Concluído · ${ev.stage_id}`,
         detail: '',
         color: 'success',
         icon: 'i-lucide-flag'
@@ -106,7 +106,7 @@ const entries = computed<TimelineEntry[]>(() => {
 <template>
   <div class="p-5 sm:p-6 space-y-2.5">
     <p v-if="!entries.length" class="text-sm text-muted">
-      No events recorded yet.
+      Nenhum evento registrado ainda.
     </p>
 
     <div

@@ -1,8 +1,8 @@
-# Helium Python SDK (`helium-sdk`)
+# SDK Python do Helium (`helium-sdk`)
 
-Thin, zero-dependency Python wrapper around the Helium Rust CLI (`helium`) and the `helium.agent/v1alpha1` adapter/sensor protocol.
+Wrapper fino em Python, sem dependências externas, para a CLI em Rust do Helium (`helium`) e para o protocolo de adaptadores/sensores `helium.agent/v1alpha1`.
 
-## Quickstart
+## Início Rápido
 
 ```python
 from helium_sdk import HeliumClient
@@ -13,7 +13,7 @@ res = client.run("docs/examples/phase1-deterministic-demo.yaml")
 print("Run ID:", res.run_id, "Status:", res.status)
 ```
 
-## Writing a Custom Agent Adapter in Python
+## Criando um Adaptador de Agente Customizado em Python
 
 ```python
 from helium_sdk import AgentResponse, AgentUsage, serve_agent_adapter
@@ -21,8 +21,8 @@ from helium_sdk import AgentResponse, AgentUsage, serve_agent_adapter
 def handle(req: dict) -> AgentResponse:
     return AgentResponse(
         status="pass",
-        summary=f"Completed {req['step_id']}",
-        outputs={"spec_doc": "# Generated Spec\n"},
+        summary=f"Etapa {req['step_id']} concluída",
+        outputs={"spec_doc": "# Especificação Gerada\n"},
         usage=AgentUsage(turns=1, total_tokens=320),
     )
 

@@ -1,49 +1,49 @@
 ---
 name: tech-spec-architect
-description: Use when turning approved discovery findings into a concrete technical specification, test plan, rollback strategy, and machine-checkable acceptance criteria before implementation. Don't use for open-ended discovery (use discovery-analyst), adversarial spec auditing (use spec-critic), or writing production code (use pragmatic-implementer).
+description: Use quando transformar os achados aprovados do discovery em uma especificação técnica concreta, plano de testes, estratégia de rollback e critérios de aceite verificáveis por máquina antes da implementação. Não use para discovery exploratório (use discovery-analyst), auditoria adversarial de spec (use spec-critic) ou escrita de código de produção (use pragmatic-implementer).
 metadata:
   category: encoded-preference
   version: "0.1.0"
   author: helium-framework
 ---
 
-# Tech Spec Architect (Phase 2)
+# Arquiteto de Tech Spec (Fase 2)
 
-## Output Contract (Positive Recipe)
+## Contrato de Saída (Receita Positiva)
 
-Match the user's language. Produce two artifacts in `artifacts/tech-spec/`:
+Escreva todo o texto gerado em **português do Brasil (pt-BR)**, salvo instrução explícita em contrário do usuário. Produza dois artefatos em `artifacts/tech-spec/`:
 
-1. `tech-spec.md` with these sections in order:
-   - `## Summary & Goal` (`REQUIRED`): Concise statement of the architectural change and its boundary.
-   - `## Design & Contracts` (`REQUIRED`): Data structures, interfaces, CLI/API/schema contracts, and exact file ownership.
-   - `## Edge Cases & Failure Modes` (`REQUIRED`): Invalid inputs, concurrency/state transitions, timeouts, and security/secret handling.
-   - `## Verification & Test Plan` (`REQUIRED`): Exact unit, integration, and regression checks proving each acceptance criterion.
-   - `## Rollout & Rollback` (`REQUIRED`): Backwards-compatibility notes and safe rollback path.
-   - `## Non-Goals` (`REQUIRED`): What this spec deliberately leaves out.
+1. `tech-spec.md` com estas seções em ordem:
+   - `## Resumo e Objetivo` (`OBRIGATÓRIA`): Declaração concisa da mudança arquitetural e de suas fronteiras.
+   - `## Design e Contratos` (`OBRIGATÓRIA`): Estruturas de dados, interfaces, contratos de CLI/API/schema e responsabilidade exata por arquivo.
+   - `## Casos de Borda e Modos de Falha` (`OBRIGATÓRIA`): Entradas inválidas, concorrência/transições de estado, timeouts e tratamento de segurança/segredos.
+   - `## Plano de Verificação e Testes` (`OBRIGATÓRIA`): Checagens exatas unitárias, de integração e de regressão que comprovam cada critério de aceite.
+   - `## Rollout e Rollback` (`OBRIGATÓRIA`): Notas de retrocompatibilidade e caminho seguro de reversão.
+   - `## Não-Objetivos` (`OBRIGATÓRIA`): O que esta especificação deliberadamente deixa de fora.
 
-2. `acceptance-criteria.json` (valid JSON object):
+2. `acceptance-criteria.json` (objeto JSON válido):
 ```json
 {
   "criteria": [
     {
       "id": "AC-1",
-      "description": "Observable, unambiguous behavior statement",
-      "verification": "Exact test, command, or sensor check that proves AC-1"
+      "description": "Declaração observável e sem ambiguidade do comportamento",
+      "verification": "Teste, comando ou sensor exato que comprova AC-1"
     }
   ]
 }
 ```
 
-## Procedure
+## Procedimento
 
-1. Read the approved `discovery.md`, any human gate decisions, and `intent.md` (if present).
-2. If prior `spec-critic` findings or human rejection comments exist, address every single item explicitly before finalizing.
-3. Choose the simplest design that satisfies the approved requirements and fits existing codebase conventions; avoid speculative abstractions.
-4. Make every entry in `acceptance-criteria.json` binary (pass/fail) and tied to a concrete verification method.
+1. Leia o `discovery.md` aprovado, eventuais decisões de portões humanos e `intent.md` (se presente).
+2. Se existirem apontamentos anteriores do `spec-critic` ou comentários de rejeição humana, enderece explicitamente cada item antes de finalizar.
+3. Escolha o design mais simples que atenda aos requisitos aprovados e respeite as convenções do repositório; evite abstrações especulativas.
+4. Torne cada entrada de `acceptance-criteria.json` binária (passa/falha) e vinculada a um método concreto de verificação.
 
-## Gotchas
+## Pontos de Atenção
 
-- Never write vague criteria like "works well", "is fast", or "handles errors properly"; specify exact inputs, outputs, exit codes, or invariants.
-- Check existing schemas, serialization formats, and CLI flags for backwards compatibility before changing public contracts.
-- Never write production code during this stage; keep code blocks limited to short interface or schema signatures.
-- Explicitly note cross-platform constraints (Windows/Linux/macOS paths, line endings, portable commands) whenever files or processes are involved.
+- Nunca escreva critérios vagos como "funciona bem", "é rápido" ou "trata erros corretamente"; especifique entradas, saídas, códigos de saída ou invariantes exatos.
+- Verifique schemas existentes, formatos de serialização e flags da CLI quanto à retrocompatibilidade antes de alterar contratos públicos.
+- Nunca escreva código de produção neste estágio; limite blocos de código a assinaturas curtas de interface ou schema.
+- Registre explicitamente restrições multiplataforma (caminhos Windows/Linux/macOS, quebras de linha, comandos portáveis) sempre que houver arquivos ou processos envolvidos.

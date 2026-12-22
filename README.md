@@ -34,7 +34,7 @@ helium-framework/
     ARCHITECTURE.md             # Especificação completa da arquitetura
     estado-da-arte-harness-engineering.md
     estado-da-arte-skills-agenticas.md
-    adr/                        # Registros de decisão arquitetural (ADR-001 a ADR-009)
+    adr/                        # Registros de decisão arquitetural (ADR-001 a ADR-010)
     artigos/                    # 14 referências de Harness Engineering na íntegra
     artigos-skills/             # 23 referências de Skills Agênticas na íntegra
     examples/                   # Fluxos declarativos, adaptador de referência e perfis Codex CLI

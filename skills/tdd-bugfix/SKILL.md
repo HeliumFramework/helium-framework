@@ -1,35 +1,35 @@
 ---
 name: tdd-bugfix
-description: Use when diagnosing a bug or regression using strict Test-First (Red-Green-Refactor) discipline to prove reproduction with a failing test before writing the minimal production fix. Don't use for greenfield feature specs (use tech-spec-architect) or standard spec-driven implementation without bug reproduction (use pragmatic-implementer).
+description: Use quando diagnosticar um bug ou regressão usando disciplina estrita Test-First (Red-Green-Refactor) para provar a reprodução com um teste falhando antes de escrever a correção mínima em produção. Não use para especificações de novas funcionalidades (use tech-spec-architect) ou implementação orientada a spec sem reprodução de bug (use pragmatic-implementer).
 metadata:
   category: capability-uplift
   version: "0.1.0"
   author: helium-framework
 ---
 
-# TDD Bugfix (Red-Green-Refactor)
+# Correção TDD (Red-Green-Refactor)
 
-## Output Contract (Positive Recipe)
+## Contrato de Saída (Receita Positiva)
 
-Depending on the active stage:
+Escreva os artefatos Markdown em **português do Brasil (pt-BR)** conforme o estágio ativo:
 
-- **Reproduce (Red) stage:** Add a focused regression test proving the bug fails for the exact reported symptom, and record root-cause findings in `artifacts/reproduce/diagnosis.md` (`## Symptom`, `## Root Cause`, `## Failing Test` — all `REQUIRED`).
-- **Fix (Green) stage:** Apply the minimal production code fix so the locked regression test and full test suite pass, and record `artifacts/fix/notes.md` (`## Root Cause Fixed`, `## Minimal Diff`, `## Verification` — all `REQUIRED`).
+- **Estágio Reproduzir (Red):** Adicione um teste de regressão focado que comprove a falha exatamente para o sintoma reportado e registre os achados de causa raiz em `artifacts/reproduce/diagnosis.md` (`## Sintoma`, `## Causa Raiz`, `## Teste Falhando` — todas `OBRIGATÓRIAS`).
+- **Estágio Corrigir (Green):** Aplique a correção mínima em código de produção para que o teste de regressão protegido e toda a suíte passem, registrando `artifacts/fix/notes.md` (`## Causa Raiz Corrigida`, `## Diff Mínimo`, `## Verificação` — todas `OBRIGATÓRIAS`).
 
-## Procedure
+## Procedimento
 
-1. Trace the failure to its actual root cause in code rather than patching the visible symptom.
-2. In the Red stage, write the smallest deterministic test that fails for the right reason (never a syntax error or unrelated assertion).
-3. In the Green stage, fix the root cause without modifying the regression test (which is guarded by `immutable_paths`).
-4. If `prior_sensor_failures` exists, inspect the exact failing assertion or compiler diagnostic before changing code.
+1. Rastreie a falha até sua causa raiz real no código em vez de mascarar o sintoma visível.
+2. No estágio Red, escreva o menor teste determinístico que falhe pelo motivo certo (nunca por erro de sintaxe ou asserção não relacionada).
+3. No estágio Green, corrija a causa raiz sem modificar o teste de regressão (protegido por `immutable_paths`).
+4. Se `prior_sensor_failures` existir, inspecione a asserção exata ou diagnóstico de compilação antes de alterar o código.
 
-## Discipline (Iron Law)
+## Disciplina (Lei de Ferro)
 
-Never write a production fix before observing a deterministic failing test for the root cause, and never weaken a regression test to make it pass.
+Nunca escreva uma correção em produção antes de observar um teste falhando deterministicamente para a causa raiz, e nunca enfraqueça um teste de regressão para fazê-lo passar.
 
-| Rationalization | Reality |
+| Racionalização | Realidade |
 | :--- | :--- |
-| "The bug is trivial, I'll fix it and add the test after" | A test written after the fix never proved it can catch the bug; run Red first. |
-| "The regression test is too strict, let me adjust it" | Regression tests are the contract; fix the production code instead. |
-| "Adding a null-check at the caller avoids the crash" | Masking symptoms leaves the root cause broken for other callers; fix the source. |
-| "I don't need to re-run the full suite for a 2-line fix" | Small fixes cause subtle regressions; rely on actual passing sensor runs. |
+| "O bug é trivial, vou corrigir e adicionar o teste depois" | Um teste escrito após a correção nunca provou que consegue capturar o bug; rode Red primeiro. |
+| "O teste de regressão ficou restrito demais, vou ajustá-lo" | O teste de regressão é o contrato; corrija o código de produção. |
+| "Um check de nulo no chamador evita o crash" | Mascarar sintomas deixa a causa raiz quebrada para outros chamadores; corrija na origem. |
+| "Não preciso reexecutar a suíte completa para um ajuste de 2 linhas" | Ajustes pequenos geram regressões sutis; confie sempre na execução real dos sensores. |

@@ -5,11 +5,11 @@ use rust_embed::Embed;
 struct ConsoleAssets;
 
 const FALLBACK_HTML: &str = r#"<!DOCTYPE html>
-<html lang="en">
-<head><meta charset="UTF-8" /><title>Helium Review Console</title></head>
+<html lang="pt-BR">
+<head><meta charset="UTF-8" /><title>Console de Revisão Helium</title></head>
 <body style="font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;padding:40px">
-  <h1>Helium Review Console</h1>
-  <p>Static UI bundle not built yet. Run <code>cd console &amp;&amp; npm install &amp;&amp; npm run generate</code> and rebuild <code>helium-cli</code>.</p>
+  <h1>Console de Revisão Helium</h1>
+  <p>Bundle estático da interface ainda não gerado. Execute <code>cd console &amp;&amp; npm install &amp;&amp; npm run generate</code> e recompile o <code>helium-cli</code>.</p>
 </body>
 </html>"#;
 

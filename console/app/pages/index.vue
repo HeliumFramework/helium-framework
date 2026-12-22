@@ -50,7 +50,7 @@ const isExtraFileTab = computed(() => {
 
 const activeArtifactContent = computed(() => {
   if (activeTab.value === '__review_bundle__') {
-    return activeRun.value?.review_bundle || 'No review-bundle.md found.'
+    return activeRun.value?.review_bundle || 'Nenhum review-bundle.md encontrado.'
   }
   return artifactCache.value[activeTab.value] ?? ''
 })
@@ -71,10 +71,10 @@ async function loadRuns(manual = false) {
       if (preferred) await selectRun(preferred.run_id)
     } else if (manual && activeRunId.value) {
       await selectRun(activeRunId.value, false)
-      toast.add({ title: 'Refreshed', color: 'neutral', icon: 'i-lucide-refresh-cw' })
+      toast.add({ title: 'Atualizado', color: 'neutral', icon: 'i-lucide-refresh-cw' })
     }
   } catch (err: any) {
-    toast.add({ title: 'Failed to load runs', description: err?.message, color: 'error' })
+    toast.add({ title: 'Falha ao carregar execuções', description: err?.message, color: 'error' })
   } finally {
     loadingRuns.value = false
   }
@@ -105,7 +105,7 @@ async function selectRun(runId: string, resetTab = true) {
 
     await ensureTabLoaded(activeTab.value)
   } catch (err: any) {
-    toast.add({ title: 'Failed to load run', description: err?.message, color: 'error' })
+    toast.add({ title: 'Falha ao carregar execução', description: err?.message, color: 'error' })
   } finally {
     loadingRun.value = false
   }
@@ -120,7 +120,7 @@ async function ensureTabLoaded(tabId: string) {
   try {
     artifactCache.value[tabId] = await fetchArtifactText(activeRunId.value, tabId)
   } catch (err: any) {
-    artifactCache.value[tabId] = `Error loading artifact: ${err?.message || err}`
+    artifactCache.value[tabId] = `Erro ao carregar artefato: ${err?.message || err}`
   } finally {
     loadingArtifact.value = false
   }
@@ -188,10 +188,10 @@ onMounted(() => {
             </div>
             <div v-if="!collapsed" class="min-w-0">
               <div class="text-sm font-bold text-highlighted truncate">
-                Helium Console
+                Console Helium
               </div>
               <div class="text-[11px] text-muted truncate">
-                SDD Review Workbench
+                Bancada de Revisão SDD
               </div>
             </div>
           </div>
@@ -204,7 +204,7 @@ onMounted(() => {
               variant="ghost"
               icon="i-lucide-refresh-cw"
               :loading="loadingRuns"
-              aria-label="Refresh runs"
+              aria-label="Atualizar execuções"
               @click="loadRuns(true)"
             />
           </div>
@@ -217,7 +217,7 @@ onMounted(() => {
             v-model="searchQuery"
             size="xs"
             icon="i-lucide-search"
-            placeholder="Filter runs..."
+            placeholder="Filtrar execuções..."
             class="w-full"
           />
 
@@ -227,7 +227,7 @@ onMounted(() => {
               block
               :variant="filterMode === 'all' ? 'soft' : 'ghost'"
               :color="filterMode === 'all' ? 'primary' : 'neutral'"
-              :label="`All (${runs.length})`"
+              :label="`Todas (${runs.length})`"
               @click="filterMode = 'all'"
             />
             <UButton
@@ -235,7 +235,7 @@ onMounted(() => {
               block
               :variant="filterMode === 'waiting_human' ? 'soft' : 'ghost'"
               :color="filterMode === 'waiting_human' ? 'warning' : 'neutral'"
-              :label="`Gate (${reviewCount})`"
+              :label="`Revisão (${reviewCount})`"
               @click="filterMode = 'waiting_human'"
             />
             <UButton
@@ -243,14 +243,14 @@ onMounted(() => {
               block
               :variant="filterMode === 'done' ? 'soft' : 'ghost'"
               :color="filterMode === 'done' ? 'success' : 'neutral'"
-              :label="`Done (${doneCount})`"
+              :label="`Fim (${doneCount})`"
               @click="filterMode = 'done'"
             />
           </div>
 
           <div class="flex-1 overflow-y-auto space-y-2 pr-0.5">
             <p v-if="!filteredRuns.length" class="text-xs text-muted text-center py-6">
-              No workflow runs found.
+              Nenhuma execução encontrada.
             </p>
 
             <button
@@ -273,7 +273,7 @@ onMounted(() => {
                 {{ run.run_id }}
               </div>
               <div class="text-[11px] text-toned">
-                Stage: <span class="font-medium text-highlighted">{{ run.current_stage_id || 'completed' }}</span>
+                Estágio: <span class="font-medium text-highlighted">{{ run.current_stage_id || 'concluído' }}</span>
               </div>
             </button>
           </div>
@@ -284,7 +284,7 @@ onMounted(() => {
     <!-- Center Document & Evidence Reader Panel -->
     <UDashboardPanel id="reader" class="min-w-0">
       <template #header>
-        <UDashboardNavbar :title="activeRun ? activeRun.state.workflow_name : 'Helium Review Console'">
+        <UDashboardNavbar :title="activeRun ? activeRun.state.workflow_name : 'Console de Revisão Helium'">
           <template #leading>
             <UDashboardSidebarCollapse />
           </template>
@@ -346,7 +346,7 @@ onMounted(() => {
             @click="openTab('__review_bundle__')"
           >
             <UIcon name="i-lucide-clipboard-check" class="size-3.5" />
-            <span>Gate Summary</span>
+            <span>Resumo do Gate</span>
           </button>
 
           <button
@@ -358,7 +358,7 @@ onMounted(() => {
             @click="openTab('__files__')"
           >
             <UIcon name="i-lucide-folder-open" class="size-3.5" />
-            <span>All Files ({{ activeRun.artifacts.length }})</span>
+            <span>Todos os Arquivos ({{ activeRun.artifacts.length }})</span>
           </button>
 
           <button
@@ -370,7 +370,7 @@ onMounted(() => {
             @click="openTab('__timeline__')"
           >
             <UIcon name="i-lucide-activity" class="size-3.5" />
-            <span>Timeline ({{ activeRun.events.length }})</span>
+            <span>Linha do Tempo ({{ activeRun.events.length }})</span>
           </button>
         </div>
       </template>
@@ -382,10 +382,10 @@ onMounted(() => {
               <UIcon name="i-lucide-sparkles" class="size-6" />
             </div>
             <h2 class="text-lg font-bold text-highlighted">
-              Select a Workflow Run
+              Selecione uma Execução de Workflow
             </h2>
             <p class="text-sm text-muted">
-              Choose a run from the left inbox to read rendered Markdown specs, inspect automated sensor proofs, answer clarification questions, and approve human gates.
+              Escolha uma execução na caixa lateral para ler especificações em Markdown renderizado, conferir provas dos sensores automáticos, responder perguntas de clarificação e aprovar portões humanos.
             </p>
             <pre class="rounded-lg border border-default bg-elevated px-3 py-2 text-xs font-mono text-primary overflow-x-auto">helium run .helium/workflows/sdlc.yaml --var feature_brief="..."</pre>
           </div>
@@ -393,14 +393,14 @@ onMounted(() => {
 
         <div v-else-if="loadingRun && !activeRun" class="flex items-center justify-center gap-2 py-16 text-sm text-muted">
           <UIcon name="i-lucide-loader-circle" class="size-5 animate-spin text-primary" />
-          <span>Loading run...</span>
+          <span>Carregando execução...</span>
         </div>
 
         <template v-else-if="activeRun">
           <!-- All Files Grid -->
           <div v-if="activeTab === '__files__'" class="p-5 sm:p-6">
             <div v-if="!activeRun.artifacts.length" class="text-sm text-muted">
-              No artifacts recorded yet.
+              Nenhum artefato registrado ainda.
             </div>
             <div v-else class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <button
@@ -442,7 +442,7 @@ onMounted(() => {
       class="border-l border-default bg-elevated/20 min-w-0"
     >
       <template #header>
-        <UDashboardNavbar title="Review &amp; Decision">
+        <UDashboardNavbar title="Revisão e Decisão">
           <template #right>
             <div class="flex items-center gap-1.5">
               <UButton
@@ -450,14 +450,14 @@ onMounted(() => {
                 :color="verboseMode ? 'primary' : 'neutral'"
                 :variant="verboseMode ? 'soft' : 'ghost'"
                 icon="i-lucide-terminal"
-                label="Verbose"
+                label="Verboso"
                 @click="toggleVerbose"
               />
               <UBadge v-if="isLiveRunning" color="info" variant="subtle" size="xs">
-                Live
+                Ao vivo
               </UBadge>
               <UBadge v-else-if="activeRun.state.pending_human_gate" color="neutral" variant="soft" size="xs">
-                Attempt {{ activeRun.state.pending_human_gate.attempt }}
+                Tentativa {{ activeRun.state.pending_human_gate.attempt }}
               </UBadge>
             </div>
           </template>
