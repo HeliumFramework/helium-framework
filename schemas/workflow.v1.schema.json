@@ -128,18 +128,28 @@
     },
     "mcpServer": {
       "type": "object",
-      "required": ["command"],
+      "if": {
+        "required": ["transport"],
+        "properties": { "transport": { "const": "http" } }
+      },
+      "then": { "required": ["url"] },
+      "else": { "required": ["command"] },
       "additionalProperties": false,
       "properties": {
         "transport": {
           "type": "string",
-          "enum": ["stdio"],
+          "enum": ["stdio", "http"],
           "default": "stdio"
         },
-        "command": { "type": "string", "minLength": 1 },
+        "command": { "type": "string", "pattern": "\\S" },
         "args": {
           "type": "array",
           "items": { "type": "string" }
+        },
+        "url": { "type": "string", "pattern": "^\\s*(https?://\\S+|\\{\\{.+\\}\\})" },
+        "headers": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
         },
         "env": {
           "type": "object",

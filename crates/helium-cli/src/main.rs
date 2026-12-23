@@ -158,13 +158,34 @@ enum Commands {
     },
 }
 
+#[derive(Debug, Clone, Copy, clap::ValueEnum)]
+enum McpTransportMode {
+    Stdio,
+    Http,
+}
+
 #[derive(Debug, Subcommand)]
 enum McpAction {
-    /// Serve Helium tools over stdio using JSON-RPC 2.0 (MCP 2024-11-05)
+    /// Serve Helium tools, prompts (skills), and resources over stdio or Streamable HTTP
     Serve {
-        /// Default workspace directory for tool calls
+        /// Default workspace directory for tool/prompt/resource calls
         #[arg(long, default_value = ".")]
         workdir: PathBuf,
+        /// MCP transport protocol ('stdio' or 'http')
+        #[arg(long, value_enum, default_value_t = McpTransportMode::Stdio)]
+        transport: McpTransportMode,
+        /// Bind host when --transport http is used (defaults to 127.0.0.1)
+        #[arg(long, default_value = "127.0.0.1")]
+        host: String,
+        /// Bind port when --transport http is used
+        #[arg(long, default_value_t = 7080)]
+        port: u16,
+        /// HTTP endpoint path when --transport http is used
+        #[arg(long, default_value = "/mcp")]
+        path: String,
+        /// Optional Bearer token required on HTTP requests (falls back to HELIUM_MCP_TOKEN)
+        #[arg(long = "auth-token")]
+        auth_token: Option<String>,
     },
 }
 
@@ -399,9 +420,33 @@ fn main() -> Result<()> {
         }
         Commands::Check { action } => run_check_action(action)?,
         Commands::Mcp { action } => match action {
-            McpAction::Serve { workdir } => {
-                helium_mcp::run_mcp_stdio_server(&workdir, &Engine::default())?
-            }
+            McpAction::Serve {
+                workdir,
+                transport,
+                host,
+                port,
+                path,
+                auth_token,
+            } => match transport {
+                McpTransportMode::Stdio => {
+                    helium_mcp::run_mcp_stdio_server(&workdir, &Engine::default())?
+                }
+                McpTransportMode::Http => {
+                    let resolved_token = auth_token
+                        .or_else(|| std::env::var("HELIUM_MCP_TOKEN").ok())
+                        .filter(|t| !t.trim().is_empty());
+                    helium_mcp::run_mcp_http_server(
+                        helium_mcp::McpHttpServerConfig {
+                            host,
+                            port,
+                            endpoint_path: path,
+                            workdir,
+                            auth_token: resolved_token,
+                        },
+                        std::sync::Arc::new(Engine::default()),
+                    )?;
+                }
+            },
         },
         Commands::Ui {
             host,

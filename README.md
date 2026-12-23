@@ -9,7 +9,7 @@ O Helium não se limita a orquestrar comandos nem a empilhar prompts: ele integr
 - **Orquestrador determinístico em Rust (0 skills no orquestrador):** controla ordem de estágios, *Context Reset* entre fases, loops (`max_iterations`), proteção criptográfica de caminhos críticos (`immutable_paths` SHA-256), sandboxes locais ou em container, sensores (`command`, `mcp` e avaliadores isolados) e portões humanos auditáveis (`review-bundle.md` + `helium ui`).
 - **Skills agênticas injetadas por fase e por papel:** instruções procedimentais curtas e curadas no padrão aberto `agentskills.io`, injetadas explicitamente apenas nos agentes daquela fase/etapa (ex.: skill de arquitetura no gerador e skill crítica isolada no avaliador), evitando *context rot* e preservando a separação entre quem gera e quem aprova.
   - **Disponível hoje (Fatia A completa):** motor `helium-core` 100% puro e declarativo em runtime (zero skills no código do motor; resolve apenas disco via `skill_paths` no YAML -> `.helium/skills/` -> `.agents/skills/` -> `HELIUM_SKILLS_DIR`), catálogo oficial com 9 skills em `skills/` na raiz do repositório (8 de SDLC/Bugfix/Contexto + meta-skill `skill-author`, com `references/`, `evals/evals.json` e `agents/openai.yaml`), CLI `helium skills list [--templates]/show/export [--target <harness>] [--from]/validate`, mini-formulário interativo de `questions.json` na `helium ui`, `helium init [--target <harness>]` com inventário determinístico (0 tokens) e `helium context status/refresh [--docs]` (interoperável com **Codex, Claude Code, Antigravity, OpenCode, DeepSeek Harness (`dsh`), `kiro-cli`, Gemini CLI e VS Code Copilot**).
-  - **Próxima entrega planejada (Fatia B):** Code Graph AST local com Tree-sitter embutido em Rust e ferramentas MCP de análise de impacto estrutural.
+  - **Integração MCP ([Fatia D](docs/plano-fatia-d-mcp.md))** com ferramentas de análise estrutural do CodeGraph, skills como prompts e recursos `helium://` para consultar contexto e execuções via stdio ou Streamable HTTP.
 
 ## Estrutura do Repositório
 
@@ -24,7 +24,9 @@ helium-framework/
   crates/
     helium-core/                # Modelo de domínio, parser YAML/JSON, validador, tipos de estado
     helium-store/               # Persistência durável (.helium/runs), events.jsonl, state.json, review bundles
-    helium-exec/                # Motor determinístico, LocalProcessSandbox, ContainerSandbox (Docker/Podman), cliente MCP (stdio), AgentAdapter (cli, codex-cli), loops, expect_exit, immutable_paths
+    helium-graph/               # CodeGraph AST com Tree-sitter e análise de impacto
+    helium-mcp/                 # Cliente e servidor MCP via stdio e Streamable HTTP
+    helium-exec/                # Motor determinístico, LocalProcessSandbox, ContainerSandbox (Docker/Podman), AgentAdapter (cli, codex-cli), loops, expect_exit, immutable_paths
     helium-cli/                 # Binário `helium` (init, context, validate, run, resume, runs, status, review, inspect, check, skills, mcp serve, ui)
   sdks/
     python/                     # SDK fino Python sem dependências externas (`helium-sdk`)
@@ -34,7 +36,7 @@ helium-framework/
     ARCHITECTURE.md             # Especificação completa da arquitetura
     estado-da-arte-harness-engineering.md
     estado-da-arte-skills-agenticas.md
-    adr/                        # Registros de decisão arquitetural (ADR-001 a ADR-010)
+    adr/                        # Registros de decisão arquitetural (ADR-001 a ADR-013)
     artigos/                    # 14 referências de Harness Engineering na íntegra
     artigos-skills/             # 23 referências de Skills Agênticas na íntegra
     examples/                   # Fluxos declarativos, adaptador de referência e perfis Codex CLI
@@ -79,6 +81,12 @@ cargo run -p helium-cli -- ui --port 7070
 
 # Expor o Helium como servidor MCP via stdio (JSON-RPC 2.0)
 cargo run -p helium-cli -- mcp serve --workdir .
+
+# Testar via HTTP local na raiz do repositório, em dois terminais
+# Terminal 1 — token fictício apenas para a demonstração em 127.0.0.1
+cargo run -p helium-cli -- mcp serve --transport http --auth-token local-dev-token
+# Terminal 2 — consulta o CodeGraph e verifica a presença de AGENTS.md
+cargo run -p helium-cli -- run docs/examples/mcp-http-workflow.yaml
 
 # Inicializar projeto (inventário determinístico 0 tokens, skills e workflow inicial)
 # --target aceita: agents (padrão universal), codex, antigravity, claude-code, opencode, deepseek (dsh), kiro-cli, helium

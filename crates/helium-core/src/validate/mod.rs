@@ -72,20 +72,43 @@ pub fn validate_workflow(wf: &Workflow) -> Result<(), Vec<ValidationError>> {
         if name.trim().is_empty() {
             errors.push(ValidationError::new(&p, "MCP server name cannot be empty"));
         }
-        if server.transport != "stdio" {
-            errors.push(ValidationError::new(
-                format!("{p}.transport"),
-                format!(
-                    "unsupported MCP transport '{}', supported transport is 'stdio'",
-                    server.transport
-                ),
-            ));
-        }
-        if server.command.trim().is_empty() {
-            errors.push(ValidationError::new(
-                format!("{p}.command"),
-                "MCP server command cannot be empty",
-            ));
+        match server.transport.as_str() {
+            "stdio" => {
+                if server.command.trim().is_empty() {
+                    errors.push(ValidationError::new(
+                        format!("{p}.command"),
+                        "MCP server command cannot be empty for transport 'stdio'",
+                    ));
+                }
+            }
+            "http" => {
+                let valid_url = server.url.as_deref().map(str::trim).is_some_and(|u| {
+                    if let Some(template) = u.strip_prefix("{{") {
+                        return template
+                            .split_once("}}")
+                            .is_some_and(|(key, _)| !key.trim().is_empty());
+                    }
+                    u.strip_prefix("http://")
+                        .or_else(|| u.strip_prefix("https://"))
+                        .is_some_and(|rest| {
+                            !rest.is_empty()
+                                && !rest.starts_with(['/', '?', '#', ':', ' '])
+                                && !rest.chars().any(char::is_control)
+                        })
+                });
+                if !valid_url {
+                    errors.push(ValidationError::new(
+                        format!("{p}.url"),
+                        "MCP server url is required for transport 'http' and must start with 'http://' or 'https://' (or a template expression)",
+                    ));
+                }
+            }
+            other => {
+                errors.push(ValidationError::new(
+                    format!("{p}.transport"),
+                    format!("unsupported MCP transport '{other}', supported transports are 'stdio' and 'http'"),
+                ));
+            }
         }
         if let Some(t) = &server.timeout {
             if parse_duration_str(t).is_err() {

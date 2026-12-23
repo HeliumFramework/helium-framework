@@ -310,8 +310,16 @@ defaults:
     provider: container
 mcp_servers:
   bad_srv:
-    transport: http
+    transport: grpc
     command: ""
+  bad_stdio:
+    transport: stdio
+    command: ""
+  bad_url:
+    transport: http
+    url: "http://"
+  bad_http:
+    transport: http
 stages:
   - id: s1
     name: Stage 1
@@ -328,7 +336,11 @@ stages:
     assert!(errs
         .iter()
         .any(|e| e.path == "mcp_servers.bad_srv.transport"));
-    assert!(errs.iter().any(|e| e.path == "mcp_servers.bad_srv.command"));
+    assert!(errs
+        .iter()
+        .any(|e| e.path == "mcp_servers.bad_stdio.command"));
+    assert!(errs.iter().any(|e| e.path == "mcp_servers.bad_http.url"));
+    assert!(errs.iter().any(|e| e.path == "mcp_servers.bad_url.url"));
     assert!(errs
         .iter()
         .any(|e| e.message.contains("unknown MCP server 'missing_srv'")));

@@ -66,9 +66,20 @@ pub struct McpToolResult {
     pub duration_ms: u64,
 }
 
-/// Invokes a single MCP tool via newline-delimited JSON-RPC 2.0 over stdio:
+/// Invokes a single MCP tool via either `stdio` or Streamable `http` JSON-RPC 2.0:
 /// `initialize` -> `notifications/initialized` -> `tools/call`.
 pub fn invoke_mcp_tool(req: &McpToolRequest) -> Result<McpToolResult, McpError> {
+    match req.server.transport.as_str() {
+        "" | "stdio" => invoke_mcp_tool_stdio(req),
+        "http" => crate::client_http::invoke_mcp_tool_http(req),
+        other => Err(McpError::Protocol {
+            server: req.server_name.clone(),
+            message: format!("unsupported MCP transport '{other}'"),
+        }),
+    }
+}
+
+fn invoke_mcp_tool_stdio(req: &McpToolRequest) -> Result<McpToolResult, McpError> {
     let start = Instant::now();
     let deadline = start + req.timeout;
 
@@ -278,7 +289,7 @@ fn wait_for_rpc_response(
     }
 }
 
-fn extract_rpc_result(resp: &Value, server: &str) -> Result<Value, McpError> {
+pub(crate) fn extract_rpc_result(resp: &Value, server: &str) -> Result<Value, McpError> {
     if let Some(err) = resp.get("error") {
         let code = err.get("code").and_then(|v| v.as_i64()).unwrap_or(-1);
         let message = err
@@ -300,7 +311,7 @@ fn extract_rpc_result(resp: &Value, server: &str) -> Result<Value, McpError> {
         })
 }
 
-fn extract_mcp_text(result: &Value) -> String {
+pub(crate) fn extract_mcp_text(result: &Value) -> String {
     if let Some(items) = result.get("content").and_then(|v| v.as_array()) {
         let texts: Vec<&str> = items
             .iter()

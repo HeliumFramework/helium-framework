@@ -141,7 +141,7 @@ O motor não acopla seu núcleo a um único SDK de LLM. Ele define uma trait int
 
 1. **Adaptador de Processo/CLI (`adapter: cli` — Fase 2) e Adaptador Nativo `codex-cli` (Fase 3):** `cli` invoca qualquer script/CLI compatível via `helium.agent/v1alpha1` (`stdin`/`stdout` JSON); `codex-cli` integra nativamente com `codex exec` usando `--output-schema`, execução efêmera (`--ephemeral`) e isolamento automático `read-only` para sensores avaliadores (detalhes nos [ADR-003](./adr/003-agent-adapter-protocol-and-loop-feedback.md) e [ADR-004](./adr/004-codex-cli-adapter-and-sdlc-pilot.md)). Configuráveis via `profiles` no workflow, `.helium/profiles.yaml`, `--profiles`, `--agent-adapter`, `--agent-cmd` ou `HELIUM_AGENT_CMD`.
 2. **Adaptador HTTP/OpenAI-Anthropic-Gemini API (v1/v2):** chamadas diretas nativas em Rust para provedores de modelo com suporte a **Harness Profiles** (configurações de prompt/ferramentas calibradas por família de modelo).
-3. **Integração MCP nativa (Fase 4 — [ADR-006](./adr/006-phase4-container-sandbox-mcp-ui-and-sdks.md)):** workflows podem declarar servidores em `mcp_servers` e invocar ferramentas via etapas/sensores `kind: mcp` (`stdio` JSON-RPC 2.0), e o próprio binário expõe `helium mcp serve` para clientes MCP externos.
+3. **Integração MCP nativa** ([ADR-006](./adr/006-phase4-container-sandbox-mcp-ui-and-sdks.md) e [ADR-013](./adr/013-mcp-prompts-resources-and-streamable-http.md)). Etapas e sensores `kind: mcp` invocam ferramentas dos servidores declarados em `mcp_servers`. O crate `helium-mcp` implementa cliente e servidor JSON-RPC 2.0 por `stdio` (padrão) ou Streamable HTTP. O comando `helium mcp serve` expõe ferramentas, prompts baseados em skills e recursos `helium://` de contexto e execução.
 
 ---
 

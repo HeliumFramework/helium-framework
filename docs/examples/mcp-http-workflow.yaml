@@ -1,0 +1,51 @@
+apiVersion: helium.dev/v1alpha1
+kind: Workflow
+metadata:
+  name: mcp-http-demo
+  description: >
+    Exemplo declarativo da Fatia D (ADR-013): integração com servidor MCP via
+    transporte Streamable HTTP (`transport: http`), autenticação Bearer mascarada
+    via `secret: true` e uso das ferramentas CodeGraph do `helium mcp serve --transport http`.
+
+inputs:
+  mcp_url:
+    type: string
+    default: http://127.0.0.1:7080/mcp
+    description: Endpoint Streamable HTTP do servidor MCP
+  mcp_token:
+    type: string
+    secret: true
+    default: local-dev-token
+    description: Token Bearer opcional (mascarado automaticamente em logs e artefatos)
+  query:
+    type: string
+    default: validate_workflow
+    description: Símbolo-alvo para consulta estrutural via MCP HTTP
+
+mcp_servers:
+  helium_http:
+    transport: http
+    url: "{{ inputs.mcp_url }}"
+    headers:
+      Authorization: "Bearer {{ inputs.mcp_token }}"
+    timeout: 30s
+
+stages:
+  - id: remote-mcp-check
+    name: Consulta Estrutural via MCP Streamable HTTP
+    steps:
+      - id: explore-code-over-http
+        kind: mcp
+        server: helium_http
+        tool: helium_code_explore
+        arguments:
+          query: "{{ inputs.query }}"
+          budget_tokens: 4000
+    sensors:
+      - id: verify-agents-md
+        kind: mcp
+        server: helium_http
+        tool: helium_check_exists
+        arguments:
+          paths:
+            - "AGENTS.md"

@@ -47,6 +47,15 @@ pub(super) fn build_mcp_request(
         .iter()
         .map(|a| render_template(a, stage_ctx.vars))
         .collect();
+    server.url = raw_server
+        .url
+        .as_deref()
+        .map(|u| render_template(u, stage_ctx.vars));
+    server.headers = raw_server
+        .headers
+        .iter()
+        .map(|(k, v)| (k.clone(), render_template(v, stage_ctx.vars)))
+        .collect();
     server.env.clear();
 
     let timeout = step

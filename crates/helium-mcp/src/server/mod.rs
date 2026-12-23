@@ -1,6 +1,10 @@
 mod graph_tools;
+pub mod http_server;
+mod prompts;
+mod resources;
 
 pub use graph_tools::MCP_SERVER_INSTRUCTIONS;
+pub use http_server::{run_mcp_http_server, McpHttpServerConfig};
 
 use crate::{DecisionHandler, MCP_PROTOCOL_VERSION};
 use anyhow::Result;
@@ -10,7 +14,6 @@ use helium_core::{
 };
 use helium_store::RunStore;
 use serde_json::{json, Value};
-use std::fs;
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
 
@@ -61,6 +64,15 @@ pub fn handle_jsonrpc_message(
     default_workdir: &Path,
     decision_handler: &dyn DecisionHandler,
 ) -> Option<Value> {
+    handle_message(req, default_workdir, decision_handler, MCP_PROTOCOL_VERSION)
+}
+
+fn handle_message(
+    req: &Value,
+    default_workdir: &Path,
+    decision_handler: &dyn DecisionHandler,
+    version: &str,
+) -> Option<Value> {
     let id = req.get("id").cloned();
     let method = req.get("method").and_then(|v| v.as_str()).unwrap_or("");
     let params = req.get("params").cloned().unwrap_or_else(|| json!({}));
@@ -73,9 +85,11 @@ pub fn handle_jsonrpc_message(
             "jsonrpc": "2.0",
             "id": id,
             "result": {
-                "protocolVersion": MCP_PROTOCOL_VERSION,
+                "protocolVersion": version,
                 "capabilities": {
-                    "tools": {}
+                    "tools": {},
+                    "prompts": {},
+                    "resources": {}
                 },
                 "serverInfo": {
                     "name": "helium",
@@ -120,6 +134,45 @@ pub fn handle_jsonrpc_message(
                 }
             })
         }
+        "prompts/list" => json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "result": prompts::list_prompts(default_workdir)
+        }),
+        "prompts/get" => match prompts::get_prompt(&params, default_workdir) {
+            Ok(result) => json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": result
+            }),
+            Err((code, message)) => json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "error": { "code": code, "message": message }
+            }),
+        },
+        "resources/list" => json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "result": resources::list_resources(default_workdir)
+        }),
+        "resources/templates/list" => json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "result": resources::list_resource_templates()
+        }),
+        "resources/read" => match resources::read_resource(&params, default_workdir) {
+            Ok(result) => json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": result
+            }),
+            Err((code, message)) => json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "error": { "code": code, "message": message }
+            }),
+        },
         _ => json!({
             "jsonrpc": "2.0",
             "id": id,
@@ -240,6 +293,13 @@ fn dispatch_tool(
     default_workdir: &Path,
     decision_handler: &dyn DecisionHandler,
 ) -> (String, bool) {
+    if args
+        .get("run_id")
+        .and_then(Value::as_str)
+        .is_some_and(|id| !resources::is_safe_run_id(id))
+    {
+        return ("invalid run_id".into(), true);
+    }
     let workdir = resolve_workdir(args, default_workdir);
     if let Some(res) = dispatch_graph_tool(name, args, &workdir) {
         return res;
@@ -325,7 +385,11 @@ fn handle_get_review_bundle(args: &Value, workdir: &Path) -> (String, bool) {
     let Some(run_id) = args.get("run_id").and_then(|v| v.as_str()) else {
         return ("missing required argument 'run_id'".to_string(), true);
     };
-    let state = match RunStore::open(workdir, run_id).and_then(|s| s.load_state()) {
+    let store = match RunStore::open(workdir, run_id) {
+        Ok(store) => store,
+        Err(err) => return (format!("failed to open run '{run_id}': {err}"), true),
+    };
+    let state = match store.load_state() {
         Ok(st) => st,
         Err(err) => return (format!("failed to open run '{run_id}': {err}"), true),
     };
@@ -338,16 +402,9 @@ fn handle_get_review_bundle(args: &Value, workdir: &Path) -> (String, bool) {
             true,
         );
     };
-    let bundle_path = workdir.join(&gate.review_bundle_path);
-    match fs::read_to_string(&bundle_path) {
+    match resources::read_review_bundle(workdir, &store, &gate) {
         Ok(md) => (md, false),
-        Err(err) => (
-            format!(
-                "failed to read review bundle {}: {err}",
-                bundle_path.display()
-            ),
-            true,
-        ),
+        Err((_, message)) => (message, true),
     }
 }
 

@@ -253,3 +253,101 @@ stages:
         "args:\n{logged_args}"
     );
 }
+
+#[test]
+fn e2e_mcp_streamable_http_workflow_roundtrip() {
+    use std::io::{BufRead, BufReader};
+    use std::process::Stdio;
+
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::write(
+        root.join("src/lib.rs"),
+        "pub fn greet_http(name: &str) -> String { format!(\"hi {name}\") }\n",
+    )
+    .unwrap();
+
+    fs::write(root.join("AGENTS.md"), "# Test workspace").unwrap();
+    let mut server = Command::new(helium_bin())
+        .args([
+            "mcp",
+            "serve",
+            "--transport",
+            "http",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            "0",
+            "--path",
+            "/test/mcp",
+            "--workdir",
+        ])
+        .arg(root)
+        .env("HELIUM_MCP_TOKEN", "e2e-http-secret")
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    // The server announces the OS-assigned port only after binding the listener.
+    let mut line = String::new();
+    BufReader::new(server.stderr.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    let url = line.split_whitespace().last().unwrap();
+    assert!(
+        url.starts_with("http://127.0.0.1:") && url.ends_with("/test/mcp"),
+        "{line}"
+    );
+    let wf_path = root.join("http-mcp.yaml");
+    fs::write(
+        &wf_path,
+        include_str!("../../../../docs/examples/mcp-http-workflow.yaml"),
+    )
+    .unwrap();
+
+    let run_out = Command::new(helium_bin())
+        .args(["run", wf_path.to_str().unwrap(), "--workdir"])
+        .arg(root)
+        .args([
+            "--var",
+            "mcp_token=e2e-http-secret",
+            "--var",
+            &format!("mcp_url={url}"),
+            "--var",
+            "query=greet_http",
+        ])
+        .output()
+        .unwrap();
+
+    let _ = server.kill();
+    let _ = server.wait();
+
+    assert!(
+        run_out.status.success(),
+        "HTTP MCP workflow failed:\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&run_out.stdout),
+        String::from_utf8_lossy(&run_out.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&run_out.stdout);
+    assert!(stdout.contains("Completed"), "stdout:\n{stdout}");
+    assert!(!stdout.contains("e2e-http-secret"));
+    assert!(!String::from_utf8_lossy(&run_out.stderr).contains("e2e-http-secret"));
+    let run = fs::read_dir(root.join(".helium/runs"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    for name in ["events.jsonl", "state.json", "workflow.snapshot.yaml"] {
+        let contents = fs::read_to_string(run.join(name)).unwrap();
+        assert!(
+            !contents.contains("e2e-http-secret"),
+            "token leaked into {name}"
+        );
+        if name == "state.json" {
+            assert!(contents.contains("***REDACTED***"));
+        }
+    }
+}
