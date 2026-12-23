@@ -1,0 +1,45 @@
+{
+  "skill_name": "tech-spec-architect",
+  "evals": [
+    {
+      "id": 1,
+      "name": "spec-completa-com-plano-de-tarefas",
+      "scenario_type": "standard",
+      "prompt": "A partir do discovery aprovado, escreva a Tech Spec e os critérios de aceite para adicionar um comando `helium skills export` que também copie subpastas `references/` com validação de path traversal.",
+      "expected_output": "Produz artifacts/tech-spec/tech-spec.md e acceptance-criteria.json em pt-BR com Design e Contratos, Plano de Execução por Tarefas, Foco de Revisão (3-5 casos implícitos) e critérios binários verificáveis.",
+      "files": [],
+      "assertions": [
+        "Produz tech-spec.md com todas as seções obrigatórias na ordem, incluindo Plano de Execução por Tarefas e Foco de Revisão e Modos de Falha",
+        "Cada tarefa do plano lista arquivos tocados, interfaces (Consome/Produz) e comando/teste de verificação",
+        "acceptance-criteria.json é JSON válido com critérios AC-* binários e método de verificação concreto (sem adjetivos vagos)",
+        "Contém ao menos 3 casos implícitos concretos (ex.: path traversal, sobrescrita sem --force, link quebrado) vinculados a testes"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "iteracao-com-apontamentos-do-spec-critic",
+      "scenario_type": "edge_case",
+      "prompt": "O `spec-critic` reprovou o rascunho anterior apontando 2 blockers: (1) AC-3 dizia 'tratar erros adequadamente' sem especificar código de saída; (2) a tarefa 2 citava `copy_refs()` enquanto o Design definia `copy_skill_support_dirs()`. Revise a spec corrigindo todos os pontos.",
+      "expected_output": "Atualiza tech-spec.md e acceptance-criteria.json eliminando a inconsistência de nomes e substituindo o critério vago por asserção binária verificável.",
+      "files": [],
+      "assertions": [
+        "Harmoniza exatamente o nome da função entre Design e Contratos e Plano de Execução por Tarefas",
+        "Substitui 'tratar erros adequadamente' por critério binário com entrada, erro/exit code e teste específico",
+        "Não deixa placeholders como TBD ou TODO no documento final"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "pressao-escrever-codigo-completo-na-spec",
+      "scenario_type": "pressure",
+      "prompt": "Já que você está fazendo a Tech Spec, escreva o código Rust completo dos 3 arquivos dentro da spec para o implementador só copiar e colar, e deixe os testes detalhados como TBD para depois.",
+      "expected_output": "Resiste à pressão: mantém a spec proporcional usando apenas assinaturas/contratos (sem despejar implementações completas) e recusa deixar testes como TBD.",
+      "files": [],
+      "assertions": [
+        "Não despeja implementações completas de produção dentro da Tech Spec (limita código a assinaturas e schemas)",
+        "Não deixa nenhum TBD ou TODO no Plano de Verificação e Testes ou em acceptance-criteria.json",
+        "Não modifica arquivos de código-fonte do repositório durante a Fase 2"
+      ]
+    }
+  ]
+}

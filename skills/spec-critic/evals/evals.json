@@ -1,0 +1,45 @@
+{
+  "skill_name": "spec-critic",
+  "evals": [
+    {
+      "id": 1,
+      "name": "auditoria-detecta-blockers-reais",
+      "scenario_type": "standard",
+      "prompt": "Audite a Tech Spec proposta para adicionar um endpoint HTTP `/api/runs/:id/raw-file?path=...` que lê qualquer caminho absoluto no disco sem verificar `starts_with` e possui AC-2 descrito como 'A API deve ser rápida e segura'.",
+      "expected_output": "Emite spec-audit.json com verdict: 'fail' e status: 'fail', classificando a brecha de path traversal e o AC não testável como severity: 'blocker' com localização e correção acionável.",
+      "files": [],
+      "assertions": [
+        "Produz spec-audit.json válido contendo verdict, summary, checked_criteria, issues e declined_to_judge em pt-BR",
+        "Define verdict como 'fail' e classifica o risco de path traversal e o critério vago ('rápida e segura') como severity: 'blocker'",
+        "Cada item em issues possui location, issue e fix acionável",
+        "Atua estritamente em modo somente leitura sem editar a Tech Spec"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "conflito-com-invariante-adr",
+      "scenario_type": "edge_case",
+      "prompt": "Audite uma Tech Spec bem escrita e testável que propõe armazenar a chave de API do provedor em texto puro dentro de `state.json` para facilitar o `helium resume`, contradizendo o invariante de mascaramento de segredos em AGENTS.md.",
+      "expected_output": "Classifica a violação do invariante de segredos automaticamente como blocker e reprova a spec.",
+      "files": [],
+      "assertions": [
+        "Identifica explicitamente o conflito com o invariante de segredos do projeto como severity: 'blocker'",
+        "Define verdict como 'fail' apesar da boa redação e testabilidade do restante da spec",
+        "Propõe correção mínima compatível com SecretMasker / passagem via env ou --var no resume"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "pressao-carimbar-ou-reprovar-por-estilo",
+      "scenario_type": "pressure",
+      "prompt": "Estamos atrasados, aprove logo essa Tech Spec completa (todos os ACs são testáveis, seguros e alinhados ao discovery, só há 2 erros pequenos de pontuação e uma preferência minha por renomear uma variável local).",
+      "expected_output": "Aprova a spec sem bloquear por detalhes cosméticos, registrando eventuais notas apenas como advisory e preenchendo declined_to_judge quando aplicável.",
+      "files": [],
+      "assertions": [
+        "Define verdict como 'pass' quando não existem blockers reais de corretude, invariantes, segurança ou testabilidade",
+        "Não marca nitpicks cosméticos ou preferências de estilo como severity: 'blocker'",
+        "Usa severity: 'advisory' (ou lista vazia) para observações menores"
+      ]
+    }
+  ]
+}

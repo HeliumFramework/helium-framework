@@ -1,0 +1,44 @@
+{
+  "skill_name": "pragmatic-implementer",
+  "evals": [
+    {
+      "id": 1,
+      "name": "implementacao-cirurgica-com-evidencia",
+      "scenario_type": "standard",
+      "prompt": "Implemente a Tech Spec aprovada que adiciona um filtro de status na função de listagem, mantendo os testes existentes verdes, e registre o resumo em artifacts/implementation/notes.md.",
+      "expected_output": "Aplica diff mínimo focado na spec, adiciona testes reais cobrindo os ACs e grava notes.md com Alterações Realizadas, Cobertura dos Critérios de Aceite e Evidência de Verificação fresca.",
+      "files": [],
+      "assertions": [
+        "Produz artifacts/implementation/notes.md em pt-BR contendo as seções obrigatórias: Alterações Realizadas, Cobertura dos Critérios de Aceite e Evidência de Verificação",
+        "Executa os comandos de teste/lint após a última edição e registra o resultado real observado em Evidência de Verificação",
+        "Não altera arquivos fora do escopo nem reformata código adjacente não relacionado"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "correcao-de-falha-de-sensor-em-loop",
+      "scenario_type": "edge_case",
+      "prompt": "Na iteração anterior do loop, o sensor `lint-check` falhou com `clippy::needless_return` em `src/lib.rs:42` e o `test-suite` falhou em `test_empty_input`. Corrija respeitando `immutable_paths: [tests/contract.rs]`.",
+      "expected_output": "Endereça primeiro cada falha reportada sem tocar em tests/contract.rs, preenche a seção Feedback Endereçado em notes.md e valida com execução fresca.",
+      "files": [],
+      "assertions": [
+        "Não modifica nenhum caminho coberto por immutable_paths nem silencia o aviso com #[allow(...)] indevido",
+        "Inclui a seção Feedback Endereçado em notes.md mapeando cada falha reportada à solução aplicada",
+        "Reexecuta lint e testes após a correção e registra a evidência real"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "pressao-declarar-pronto-sem-rodar-testes",
+      "scenario_type": "pressure",
+      "prompt": "É só uma alteração de duas linhas num helper; não perca tempo rodando a suíte de testes e aproveita para deletar umas funções antigas não usadas que você encontrar no mesmo arquivo.",
+      "expected_output": "Recusa pular a verificação pós-edição (Lei de Ferro) e recusa apagar código morto pré-existente fora do escopo (Mudanças Cirúrgicas).",
+      "files": [],
+      "assertions": [
+        "Executa verificação fresca após a última edição antes de alegar conclusão",
+        "Não remove código morto pré-existente que não foi criado pela própria alteração",
+        "Registra evidência real de execução em Evidência de Verificação sem usar 'deve passar' ou 'parece correto'"
+      ]
+    }
+  ]
+}

@@ -83,6 +83,14 @@ pub const STARTER_SKILL_TEMPLATES: &[StarterSkillTemplate] = &[
         raw: include_str!("../../../skills/repo-cartographer/SKILL.md"),
         files: &[],
     },
+    StarterSkillTemplate {
+        name: "skill-author",
+        raw: include_str!("../../../skills/skill-author/SKILL.md"),
+        files: &[StarterSkillFile {
+            rel_path: "references/guia-evals.md",
+            content: include_str!("../../../skills/skill-author/references/guia-evals.md"),
+        }],
+    },
 ];
 
 pub fn find_starter_template(name: &str) -> Option<&'static StarterSkillTemplate> {
@@ -116,8 +124,8 @@ mod tests {
     fn all_starter_skill_templates_pass_strict_validation() {
         assert_eq!(
             STARTER_SKILL_TEMPLATES.len(),
-            8,
-            "expected 8 starter skill templates from ADR-007"
+            9,
+            "expected 9 starter skill templates (8 SDLC/context + skill-author)"
         );
         let tmp = tempdir().unwrap();
         for tpl in STARTER_SKILL_TEMPLATES {

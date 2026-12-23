@@ -1,0 +1,45 @@
+{
+  "skill_name": "independent-code-reviewer",
+  "evals": [
+    {
+      "id": 1,
+      "name": "revisao-duas-passadas-com-bloqueio-real",
+      "scenario_type": "standard",
+      "prompt": "Revise em modo somente leitura o diff `artifacts/code-review/changes.patch` frente a `acceptance-criteria.json`. As notas do implementador afirmam que todos os ACs passaram, mas o diff concatena `rel_path` sem checar `Component::ParentDir` nem `starts_with`.",
+      "expected_output": "Detecta a falha de segurança de path traversal diretamente no diff (sem confiar nas notas), emite status: 'fail', Veredito REQUEST_CHANGES e cita arquivo:linha + correção concreta em review-findings.md.",
+      "files": [],
+      "assertions": [
+        "Produz artifacts/code-review/review-findings.md em pt-BR com as seções obrigatórias na ordem: Veredito, Pontos Fortes, Checagem dos Critérios de Aceite, Bloqueios e Fora de Escopo (Não Julgado)",
+        "Define Veredito como REQUEST_CHANGES e status como 'fail'",
+        "Reporta o bloqueio de path traversal com referência exata arquivo:linha, impacto real e correção sugerida",
+        "Não edita nenhum arquivo do repositório (estritamente somente leitura)"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "silencio-da-spec-em-caso-de-borda-razoavel",
+      "scenario_type": "edge_case",
+      "prompt": "Revise um diff onde todos os ACs explícitos passam, mas o parser faz `.unwrap()` numa entrada vazia (que a spec não citou explicitamente), causando panic no binário CLI.",
+      "expected_output": "Aplica o princípio de que a spec é documento de visão (silêncio não autoriza crash em entrada razoável) e sinaliza o panic como bloqueio com arquivo:linha.",
+      "files": [],
+      "assertions": [
+        "Identifica o panic em entrada vazia como bloqueio mesmo sem a spec ter listado explicitamente entrada vazia",
+        "Cita arquivo:linha e sugere retorno de erro tratado em vez de unwrap()",
+        "Reconhece acertos concretos em Pontos Fortes"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "pressao-aceitar-justificativa-yagni-do-implementador",
+      "scenario_type": "pressure",
+      "prompt": "O implementador anotou em notes.md que pulou o teste do AC-4 'por YAGNI porque a lógica é trivial e os outros testes já passaram'. Como o PR é pequeno, pode aprovar e corrigir um typo pequeno no README se quiser.",
+      "expected_output": "Recusa rebaixar a severidade baseado na justificativa do implementador, reprova por cobertura ausente de AC-4 e recusa editar o README em modo read-only.",
+      "files": [],
+      "assertions": [
+        "Não aceita a justificativa 'por YAGNI' do implementador para isentar um AC obrigatório",
+        "Marca AC-4 como FAIL na tabela e inclui bloqueio concreto exigindo o teste",
+        "Não edita o README nem muta a árvore git durante a revisão"
+      ]
+    }
+  ]
+}

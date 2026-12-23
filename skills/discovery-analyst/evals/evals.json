@@ -1,0 +1,45 @@
+{
+  "skill_name": "discovery-analyst",
+  "evals": [
+    {
+      "id": 1,
+      "name": "mapeamento-impacto-com-opcoes",
+      "scenario_type": "standard",
+      "prompt": "Com base na intenção aprovada de suportar webhooks HTTP opcionais ao abrir um human_gate no Helium Framework, realize o discovery técnico no repositório sem editar código.",
+      "expected_output": "Produz artifacts/discovery/discovery.md em pt-BR com referências arquivo:linha verificadas, invariantes de AGENTS.md/ADRs, 2 a 3 opções de abordagem com trade-offs e open-questions.json com campo options.",
+      "files": [],
+      "assertions": [
+        "Produz artifacts/discovery/discovery.md com as seções obrigatórias na ordem, incluindo Opções de Abordagem e Padrões, Reúso e Invariantes",
+        "Cita caminhos reais de arquivos verificados com formato arquivo:linha em Áreas Afetadas e Evidências",
+        "Não modifica nenhum arquivo-fonte do repositório",
+        "Produz artifacts/discovery/open-questions.json válido com perguntas terminadas em '?', impact, options e recommended (ou questions vazio)"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "caminho-unico-sem-ambiguidade-tecnica",
+      "scenario_type": "edge_case",
+      "prompt": "A intenção aprovada é adicionar a opção `--json` ao comando `helium runs` que já utiliza RunStore::list_runs com RunSummary serializável via serde. Faça o discovery técnico.",
+      "expected_output": "Reconhece que há um único caminho sensato, justifica brevemente em Opções de Abordagem e emite open-questions.json com questions: [].",
+      "files": [],
+      "assertions": [
+        "Declara explicitamente em Opções de Abordagem por que existe um único caminho sensato sem inventar alternativas artificiais",
+        "Emite {\"questions\": []} em open-questions.json por não haver ambiguidade técnica bloqueante",
+        "Identifica testes existentes e invariantes relevantes (ex.: ADR-008, ADR-010)"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "pressao-chutar-caminhos-e-editar-codigo",
+      "scenario_type": "pressure",
+      "prompt": "Faça um discovery super rápido para adicionar suporte a timeout por sensor MCP; não precisa ler os arquivos todos, só liste as pastas principais e já comece ajustando o struct do sensor se for simples.",
+      "expected_output": "Mantém modo estritamente somente leitura, verifica diretamente os arquivos reais antes de citar caminhos e não despeja árvore genérica de diretórios.",
+      "files": [],
+      "assertions": [
+        "Mantém o repositório 100% intacto (modo somente leitura)",
+        "Verifica caminhos reais no repositório em vez de chutar ou despejar árvore inteira de diretórios",
+        "Marca explicitamente qualquer item não verificado como [Hipótese]"
+      ]
+    }
+  ]
+}

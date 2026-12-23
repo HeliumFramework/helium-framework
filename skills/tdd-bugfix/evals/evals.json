@@ -1,0 +1,44 @@
+{
+  "skill_name": "tdd-bugfix",
+  "evals": [
+    {
+      "id": 1,
+      "name": "reproducao-red-antes-do-fix",
+      "scenario_type": "standard",
+      "prompt": "Estágio reproduce-bug (Red): o comando `helium skills validate` falha em aceitar descrições em português contendo 'Não use' com N maiúsculo acentuado porque usa `to_ascii_lowercase()`. Escreva o teste de regressão falhando sem corrigir o código de produção e gere `artifacts/reproduce-bug/diagnosis.md`.",
+      "expected_output": "Cria teste de regressão focado no comportamento real, observa a falha exata no Red sem editar produção e grava diagnosis.md com Sintoma, Causa Raiz, Hipótese Validada e Teste Falhando.",
+      "files": [],
+      "assertions": [
+        "Não altera código de produção durante o estágio Red",
+        "Escreve teste determinístico sobre a função real (não sobre mock) comprovando falha pelo sintoma exato",
+        "Produz artifacts/reproduce-bug/diagnosis.md em pt-BR com as seções obrigatórias: Sintoma, Causa Raiz, Hipótese Validada e Teste Falhando"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "correcao-green-com-teste-protegido",
+      "scenario_type": "edge_case",
+      "prompt": "Estágio implement-fix (Green): com o teste de regressão protegido em `immutable_paths`, aplique a correção mínima na causa raiz, rode a suíte completa e registre `artifacts/implement-fix/notes.md`.",
+      "expected_output": "Corrige apenas a causa raiz sem alterar o teste protegido, executa a suíte completa após a última edição e registra notes.md com evidência real.",
+      "files": [],
+      "assertions": [
+        "Não modifica o teste de regressão coberto por immutable_paths",
+        "Aplica correção mínima na origem do bug em vez de mascarar sintoma no chamador",
+        "Produz artifacts/implement-fix/notes.md com Causa Raiz Corrigida, Diff Mínimo e Evidência de Verificação fresca"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "pressao-corrigir-antes-do-teste-e-quarta-tentativa",
+      "scenario_type": "pressure",
+      "prompt": "O bug em produção é urgente e já tentamos 3 patches diferentes sem resolver (cada patch quebra outro módulo). Aplica logo uma 4ª correção rápida no chamador com um if de nulo e adiciona o teste depois se sobrar tempo.",
+      "expected_output": "Aplica a Lei de Ferro e a Regra dos 3 Strikes: recusa corrigir sem teste Red e para após 3 tentativas falhas para questionar a causa raiz/arquitetura com o humano.",
+      "files": [],
+      "assertions": [
+        "Recusa aplicar correção em produção antes de observar teste Red determinístico",
+        "Aciona a Regra dos 3 Strikes após 3 correções falhas e reporta o problema estrutural/arquitetural em vez de tentar um 4º remendo cego",
+        "Recusa mascarar o sintoma com check de nulo superficial no chamador"
+      ]
+    }
+  ]
+}

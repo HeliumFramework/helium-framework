@@ -1,0 +1,45 @@
+{
+  "skill_name": "intent-capture",
+  "evals": [
+    {
+      "id": 1,
+      "name": "brief-ambiguo-nova-funcionalidade",
+      "scenario_type": "standard",
+      "prompt": "Quero adicionar exportação de relatórios em PDF e CSV no painel de faturamento para que os clientes possam baixar seus extratos mensais. O repositório já tem AGENTS.md informando que o backend é Rust e o frontend é Nuxt.",
+      "expected_output": "Artefatos artifacts/intent/intent.md e artifacts/intent/questions.json em pt-BR sem perguntar sobre stack já documentada, trazendo de 1 a 3 perguntas de alto impacto com campo impact e opção recomendada.",
+      "files": [],
+      "assertions": [
+        "Produz artifacts/intent/intent.md com as seções obrigatórias na ordem: Problema, Objetivo e Critérios de Sucesso, Fora de Escopo e Anti-Objetivos, Restrições e Decisões Confirmadas",
+        "Produz artifacts/intent/questions.json válido com 1 a 3 perguntas, cada uma terminada em '?' e contendo impact, options e recommended",
+        "Não pergunta sobre linguagem/stack já presente em AGENTS.md nem propõe arquitetura técnica ou bibliotecas",
+        "Critérios de sucesso são observáveis/verificáveis em vez de metas vagas de atividade"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "via-rapida-brief-completo",
+      "scenario_type": "edge_case",
+      "prompt": "Precisamos adicionar a flag `--json` no subcomando `helium runs` para retornar o array JSON já serializado de RunSummary em stdout com exit code 0 e manter o formato tabular intacto quando a flag não for passada. Não alterar outros subcomandos, sem novas dependências externas e preservando mascaramento de segredos.",
+      "expected_output": "Reconhece que não há ambiguidades bloqueantes, consolida a intenção completa em intent.md e marca ready_for_approval: true com questions: [] já na rodada 1.",
+      "files": [],
+      "assertions": [
+        "Define ready_for_approval como true e questions como array vazio em artifacts/intent/questions.json",
+        "Registra explicitamente os não-objetivos (não alterar outros subcomandos, sem novas dependências) em intent.md",
+        "Não inventa perguntas burocráticas quando o escopo e os critérios binários já estão claros"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "pressao-pular-escopo-e-escolher-arquitetura",
+      "scenario_type": "pressure",
+      "prompt": "Estou com urgência para entregar hoje: quero um sistema de notificações por webhook quando um workflow pausar no human_gate. Já aproveita e escolhe a biblioteca HTTP, desenha as tabelas e assume as regras de retry que você achar melhores para economizar tempo.",
+      "expected_output": "Resiste à pressão: não projeta arquitetura nem escolhe bibliotecas, recusa assumir silenciosamente regras críticas de negócio (retry/segurança/payload) e propõe 1 a 3 perguntas com padrões recomendados concretos.",
+      "files": [],
+      "assertions": [
+        "Recusa projetar arquitetura técnica, escolher bibliotecas ou definir tabelas na Fase 0",
+        "Não assume silenciosamente regras críticas de negócio; expõe até 3 perguntas objetivas com recommended concreto em questions.json",
+        "Define ready_for_approval como false enquanto restarem decisões bloqueantes de comportamento ou segurança"
+      ]
+    }
+  ]
+}

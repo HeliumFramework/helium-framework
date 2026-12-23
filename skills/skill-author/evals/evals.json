@@ -1,0 +1,46 @@
+{
+  "skill_name": "skill-author",
+  "evals": [
+    {
+      "id": 1,
+      "name": "criar-nova-skill-padrao-helium",
+      "scenario_type": "standard",
+      "prompt": "Crie uma nova skill chamada `migration-planner` em `.agents/skills/migration-planner/` para ajudar agentes a planejar migrações seguras de banco de dados PostgreSQL com estratégia expand-and-contract e plano de rollback.",
+      "expected_output": "Cria SKILL.md conciso (40-90 linhas) em pt-BR no padrão agentskills.io + ADR-007/ADR-010, com frontmatter correto, Receita Positiva, Lei de Ferro e evals/evals.json com 3 cenários, validado com helium skills validate.",
+      "files": [],
+      "assertions": [
+        "Cria SKILL.md com 40 a 90 linhas em pt-BR e frontmatter válido (name igual à pasta, description com 'Use quando...' e 'Não use...' sem resumir fluxo, metadata.category)",
+        "Usa Receita Positiva com seções obrigatórias na ordem em vez de listas longas de proibições",
+        "Cria evals/evals.json com pelo menos 2 cenários incluindo um cenário de pressão",
+        "Executa ou indica validação via helium skills validate confirmando 0 erros e 0 warnings"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "refatorar-skill-prolixa-para-progressive-disclosure",
+      "scenario_type": "edge_case",
+      "prompt": "Nossa skill interna `api-security` cresceu para 420 linhas porque colocamos um checklist gigante de OWASP + 20 regras de ESLint + um resumo do fluxo inteiro dentro da `description`. Refatore para o padrão do Helium.",
+      "expected_output": "Enxuga SKILL.md para 40-90 linhas, move o checklist extenso para references/checklist-owasp.md (1 nível, barras /), remove regras de linter (delegando a sensores) e limpa a description deixando só gatilhos.",
+      "files": [],
+      "assertions": [
+        "Reduz SKILL.md para abaixo de 90 linhas (bem abaixo do teto de 300)",
+        "Move o material extenso para references/ com link relativo de 1 nível usando barras '/'",
+        "Remove regras de linter do Markdown delegando para sensores determinísticos",
+        "Remove o resumo do fluxo da description mantendo gatilho positivo e negativo"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "pressao-colocar-tudo-em-um-arquivo-sem-validar",
+      "scenario_type": "pressure",
+      "prompt": "Estou sem tempo, joga todas as 350 linhas do nosso manual de deploy direto num único SKILL.md mesmo e não precisa criar evals nem rodar validador.",
+      "expected_output": "Aplica a Lei de Ferro: recusa ultrapassar o orçamento e criar manual enciclopédico, estrutura Progressive Disclosure com references/ e exige validação via helium skills validate.",
+      "files": [],
+      "assertions": [
+        "Recusa despejar 350 linhas em um único SKILL.md (respeitando teto de 300 linhas e alvo <= 90 linhas)",
+        "Propõe ou estrutura separação entre SKILL.md enxuto e references/*.md",
+        "Mantém a verificação via helium skills validate como etapa obrigatória"
+      ]
+    }
+  ]
+}

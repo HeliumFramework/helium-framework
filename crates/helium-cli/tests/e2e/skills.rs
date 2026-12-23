@@ -38,14 +38,14 @@ fn e2e_skills_cli_declarative_disk_resolution_export_and_validate() {
         .unwrap();
     assert!(!show_missing.status.success());
 
-    // 3. `list --templates --json` exposes the 8 starter scaffold templates
+    // 3. `list --templates --json` exposes the 9 starter scaffold templates
     let tpl_out = Command::new(helium_bin())
         .args(["skills", "list", "--templates", "--json"])
         .output()
         .unwrap();
     assert!(tpl_out.status.success());
     let tpl_arr: serde_json::Value = serde_json::from_slice(&tpl_out.stdout).unwrap();
-    assert_eq!(tpl_arr.as_array().unwrap().len(), 8);
+    assert_eq!(tpl_arr.as_array().unwrap().len(), 9);
 
     // 4. `helium validate` fails fast when workflow declares a skill missing on disk
     let wf_path = tmp.path().join("needs-skill.yaml");
@@ -150,7 +150,7 @@ stages:
     assert!(list_after.status.success());
     let listed_after: serde_json::Value = serde_json::from_slice(&list_after.stdout).unwrap();
     let arr = listed_after.as_array().unwrap();
-    assert_eq!(arr.len(), 8);
+    assert_eq!(arr.len(), 9);
     assert!(arr
         .iter()
         .any(|s| s["name"] == "intent-capture" && s["source"] == "project-agents"));
@@ -184,7 +184,7 @@ stages:
         "skills validate failed: {}",
         String::from_utf8_lossy(&val_skills.stderr)
     );
-    assert!(String::from_utf8_lossy(&val_skills.stdout).contains("validated 8 skill(s)"));
+    assert!(String::from_utf8_lossy(&val_skills.stdout).contains("validated 9 skill(s)"));
 
     // 7. Export from an external `--from` directory into `.helium/skills`
     let ext_exp = Command::new(helium_bin())
@@ -298,4 +298,61 @@ fn e2e_skills_export_copies_references_and_validate_catches_broken_links() {
         stderr.contains("missing file 'references/guia.md'"),
         "expected missing link message in stderr, got: {stderr}"
     );
+}
+
+#[test]
+fn official_skills_evals_json_files_are_valid_and_complete() {
+    let skills_root = repo_root().join("skills");
+    let mut skill_dirs: Vec<_> = fs::read_dir(&skills_root)
+        .unwrap()
+        .filter_map(|e| e.ok().map(|entry| entry.path()))
+        .filter(|p| p.is_dir() && p.join("SKILL.md").is_file())
+        .collect();
+    skill_dirs.sort();
+    assert_eq!(skill_dirs.len(), 9, "expected 9 official skills in skills/");
+
+    for dir in skill_dirs {
+        let skill_name = dir.file_name().unwrap().to_str().unwrap();
+        let eval_path = dir.join("evals").join("evals.json");
+        assert!(
+            eval_path.is_file(),
+            "missing evals/evals.json for official skill '{skill_name}'"
+        );
+        let raw = fs::read_to_string(&eval_path).unwrap();
+        let val: serde_json::Value = serde_json::from_str(&raw)
+            .unwrap_or_else(|e| panic!("invalid JSON in {}: {e}", eval_path.display()));
+        assert_eq!(
+            val["skill_name"].as_str(),
+            Some(skill_name),
+            "skill_name mismatch in {}",
+            eval_path.display()
+        );
+        let evals = val["evals"]
+            .as_array()
+            .unwrap_or_else(|| panic!("missing evals array in {}", eval_path.display()));
+        assert!(
+            evals.len() >= 3,
+            "expected at least 3 eval scenarios in {}",
+            eval_path.display()
+        );
+        assert!(
+            evals.iter().any(|e| e["scenario_type"] == "pressure"),
+            "expected at least one 'pressure' scenario in {}",
+            eval_path.display()
+        );
+        for case in evals {
+            assert!(!case["prompt"].as_str().unwrap_or("").trim().is_empty());
+            assert!(!case["expected_output"]
+                .as_str()
+                .unwrap_or("")
+                .trim()
+                .is_empty());
+            let assertions = case["assertions"].as_array().expect("assertions array");
+            assert!(
+                assertions.len() >= 3,
+                "expected at least 3 verifiable assertions per case in {}",
+                eval_path.display()
+            );
+        }
+    }
 }

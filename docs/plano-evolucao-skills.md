@@ -33,7 +33,7 @@ Este plano consolida a auditoria das 8 skills oficiais do Helium ([`skills/`](..
 | **Onda 0** | P0 | Correção de bugs reais de contrato (`spec-audit.json` no Console + caminhos da `tdd-bugfix`) | `[x]` Concluída |
 | **Onda 1** | P1 | Suporte a Progressive Disclosure Nível 3 (`references/`) no `templates.rs`, `helium skills export` e `helium skills validate` | `[x]` Concluída |
 | **Onda 2** | P1 | Refino das 8 skills oficiais + criação dos arquivos `references/` de alta alavancagem | `[x]` Concluída |
-| **Onda 3** | P2 | Nova skill meta `skill-author` + primeiros benchmarks `evals/evals.json` | `[ ]` Pendente |
+| **Onda 3** | P2 | Nova skill meta `skill-author` + primeiros benchmarks `evals/evals.json` | `[~]` Parcial (`3.1` e `3.2` concluídos; falta `3.3` piloto A/B) |
 | **Onda 4** | P3 | Interoperabilidade opcional com Codex (`agents/openai.yaml`) | `[ ]` Pendente |
 
 ---
@@ -144,20 +144,21 @@ Meta: manter cada `SKILL.md` entre **55 e 90 linhas** em pt-BR, com descrições
 
 Fechar o ciclo empírico previsto no [ADR-007](./adr/007-builtin-agentic-skills-intent-capture-and-context-init.md) seguindo `anthropics/skills/skill-creator`, `agentskills.io/evaluating-skills`, `obra/superpowers/writing-skills` e `microsoft/skills/tests/harness`:
 
-- [ ] **3.1 Criar 9ª skill oficial (meta): `skills/skill-author/SKILL.md`**
-  - Guia prático em pt-BR para criar, revisar e testar novas skills no padrão `agentskills.io` + ADR-007 + ADR-010 (RED → GREEN → REFACTOR, casamento forma-da-instrução vs. tipo-de-falha, orçamento de linhas e criação de `evals/evals.json`).
-  - Registrar em `templates.rs` e cobrir no teste `all_starter_skill_templates_pass_strict_validation`.
+- [x] **3.1 Criar 9ª skill oficial (meta): `skills/skill-author/SKILL.md`**
+  - Guia prático em pt-BR para criar, revisar e testar novas skills no padrão `agentskills.io` + ADR-007 + ADR-010 (RED → GREEN → REFACTOR, casamento forma-da-instrução vs. tipo-de-falha, orçamento de linhas e criação de `evals/evals.json`, com guia auxiliar `references/guia-evals.md`).
+  - Registrada em `templates.rs` e coberta no teste `all_starter_skill_templates_pass_strict_validation`.
 
-- [ ] **3.2 Versionar conjunto inicial de cenários `evals/evals.json` por skill**
-  - Criar 2 a 3 cenários realistas (incluindo 1 cenário de pressão/caso de borda) + asserções verificáveis para as skills prioritárias:
-    - [ ] `skills/intent-capture/evals/evals.json`
-    - [ ] `skills/discovery-analyst/evals/evals.json`
-    - [ ] `skills/tech-spec-architect/evals/evals.json`
-    - [ ] `skills/spec-critic/evals/evals.json`
-    - [ ] `skills/pragmatic-implementer/evals/evals.json`
-    - [ ] `skills/tdd-bugfix/evals/evals.json`
-    - [ ] `skills/independent-code-reviewer/evals/evals.json`
-    - [ ] `skills/repo-cartographer/evals/evals.json`
+- [x] **3.2 Versionar conjunto inicial de cenários `evals/evals.json` por skill**
+  - Criados 3 cenários realistas por skill (`standard`, `edge_case` e `pressure`) + 3–4 asserções verificáveis em pt-BR (27 cenários no total), validados pelo teste E2E `official_skills_evals_json_files_are_valid_and_complete`:
+    - [x] `skills/intent-capture/evals/evals.json`
+    - [x] `skills/discovery-analyst/evals/evals.json`
+    - [x] `skills/tech-spec-architect/evals/evals.json`
+    - [x] `skills/spec-critic/evals/evals.json`
+    - [x] `skills/pragmatic-implementer/evals/evals.json`
+    - [x] `skills/tdd-bugfix/evals/evals.json`
+    - [x] `skills/independent-code-reviewer/evals/evals.json`
+    - [x] `skills/repo-cartographer/evals/evals.json`
+    - [x] `skills/skill-author/evals/evals.json`
 
 - [ ] **3.3 Rodar rodada piloto de benchmark A/B (`with_skill` vs. `without_skill`)**
   - Registrar pass rate, tokens e latência para confirmar ganho líquido sem regressão de custo.
