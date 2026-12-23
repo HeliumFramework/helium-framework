@@ -11,10 +11,8 @@ helium-graph = { path = "../helium-graph" }
 helium-mcp = { path = "../helium-mcp" }
 helium-tools = { path = "../helium-tools" }
 helium-store = { path = "../helium-store" }
-hex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-sha2.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
 tokio.workspace = true

@@ -17,8 +17,7 @@ use helium_core::{
     RunEvent, RunState, RunStatus, SensorReport, ShellMode, SkillError, StageSpec,
     StepOutcomeSummary, Workflow,
 };
-use helium_store::{ReviewBundleInput, RunStore, SecretMasker, StoreError};
-use helpers::generate_run_id;
+use helium_store::{ReviewBundleInput, RunKind, RunStore, SecretMasker, StoreError};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::fs;
@@ -225,7 +224,7 @@ impl Engine {
         let resolved = resolve_inputs(&wf, provided_vars)?;
         let masker = SecretMasker::new(resolved.secret_literals.clone());
 
-        let run_id = generate_run_id(&wf.metadata.name);
+        let run_id = RunStore::reserve_slug(workdir, &wf, &resolved, RunKind::Workflow)?;
         let now = Utc::now();
         let initial_state = RunState {
             run_id: run_id.clone(),

@@ -264,13 +264,13 @@ onMounted(() => {
               @click="selectRun(run.run_id)"
             >
               <div class="flex items-center justify-between gap-2">
-                <span class="text-xs font-semibold text-highlighted truncate">{{ run.workflow_name }}</span>
+                <span class="min-w-0 text-xs font-semibold text-highlighted break-words" :title="run.run_id">{{ run.run_id }}</span>
                 <UBadge :color="statusBadgeColor(run.status)" variant="subtle" size="xs" class="shrink-0">
                   {{ humanStatusLabel(run.status) }}
                 </UBadge>
               </div>
-              <div class="font-mono text-[10.5px] text-muted truncate">
-                {{ run.run_id }}
+              <div v-if="run.workflow_name !== run.run_id" class="text-[11px] text-muted truncate">
+                {{ run.workflow_name }}
               </div>
               <div class="text-[11px] text-toned">
                 Estágio: <span class="font-medium text-highlighted">{{ run.current_stage_id || 'concluído' }}</span>
@@ -284,14 +284,14 @@ onMounted(() => {
     <!-- Center Document & Evidence Reader Panel -->
     <UDashboardPanel id="reader" class="min-w-0">
       <template #header>
-        <UDashboardNavbar :title="activeRun ? activeRun.state.workflow_name : 'Console de Revisão Helium'">
+        <UDashboardNavbar :title="activeRun ? activeRun.state.run_id : 'Console de Revisão Helium'">
           <template #leading>
             <UDashboardSidebarCollapse />
           </template>
 
           <template #right>
             <div v-if="activeRun" class="flex items-center gap-2">
-              <span class="hidden md:inline font-mono text-xs text-muted">{{ activeRun.state.run_id }}</span>
+              <span v-if="activeRun.state.workflow_name !== activeRun.state.run_id" class="hidden lg:inline max-w-40 truncate text-xs text-muted">{{ activeRun.state.workflow_name }}</span>
               <UBadge :color="statusBadgeColor(activeRun.state.status)" variant="subtle">
                 {{ humanStatusLabel(activeRun.state.status) }}
               </UBadge>

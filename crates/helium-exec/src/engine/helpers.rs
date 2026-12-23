@@ -2,10 +2,8 @@ use super::{ExecError, LoopContext, StageContext, StructuredSensorOutput, PREVIE
 use crate::integrity::ImmutableSnapshot;
 use crate::mcp::{render_json_templates, McpError, McpToolRequest};
 use crate::sandbox::CommandRequest;
-use chrono::Utc;
 use helium_core::{parse_duration_str, render_template, AgentProfileSpec, RunEvent, StepSpec};
 use helium_store::{RunStore, SecretMasker};
-use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -259,28 +257,4 @@ pub(super) fn preview_text(s: &str) -> Option<String> {
         let cut: String = trimmed.chars().take(PREVIEW_LIMIT).collect();
         Some(format!("{cut}..."))
     }
-}
-
-pub(super) fn generate_run_id(workflow_name: &str) -> String {
-    let now = Utc::now();
-    let ts = now.format("%Y%m%d-%H%M%S");
-    let slug: String = workflow_name
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() {
-                c.to_ascii_lowercase()
-            } else {
-                '-'
-            }
-        })
-        .take(24)
-        .collect();
-    let slug = slug.trim_matches('-');
-    let mut hasher = Sha256::new();
-    hasher.update(format!(
-        "{workflow_name}-{}",
-        now.timestamp_nanos_opt().unwrap_or(0)
-    ));
-    let hash = hex::encode(hasher.finalize());
-    format!("{ts}-{slug}-{}", &hash[..6])
 }

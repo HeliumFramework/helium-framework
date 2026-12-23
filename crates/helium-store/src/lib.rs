@@ -1,8 +1,10 @@
+mod slug;
 use chrono::Utc;
 use helium_core::{
     parse_workflow_file, EventEnvelope, HumanDecision, RunEvent, RunState, SensorReport,
     StepOutcomeSummary, TraceEntry, Workflow,
 };
+pub use slug::RunKind;
 use std::fs::{self, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
