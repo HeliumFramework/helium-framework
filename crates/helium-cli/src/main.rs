@@ -1,6 +1,5 @@
 mod cmd;
 mod context;
-mod mcp_server;
 mod templates;
 mod ui;
 
@@ -400,7 +399,9 @@ fn main() -> Result<()> {
         }
         Commands::Check { action } => run_check_action(action)?,
         Commands::Mcp { action } => match action {
-            McpAction::Serve { workdir } => mcp_server::run_mcp_stdio_server(&workdir)?,
+            McpAction::Serve { workdir } => {
+                helium_mcp::run_mcp_stdio_server(&workdir, &Engine::default())?
+            }
         },
         Commands::Ui {
             host,

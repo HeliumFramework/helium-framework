@@ -1,16 +1,15 @@
-use crate::sandbox::resolve_program_in_env_path;
+use crate::MCP_PROTOCOL_VERSION;
 use helium_core::McpServerSpec;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 use thiserror::Error;
-
-pub const MCP_PROTOCOL_VERSION: &str = "2024-11-05";
 
 #[derive(Debug, Error)]
 pub enum McpError {
@@ -191,7 +190,6 @@ pub fn invoke_mcp_tool(req: &McpToolRequest) -> Result<McpToolResult, McpError> 
         }
     };
 
-    // Graceful shutdown: drop stdin, wait briefly, then kill if still alive
     let stderr = finish_child_gracefully(&mut child, stdin, stdout_handle, stderr_handle);
 
     let result = extract_rpc_result(&call_resp, &req.server_name)?;
@@ -251,7 +249,6 @@ fn wait_for_rpc_response(
                     continue;
                 }
                 let Ok(val) = serde_json::from_str::<Value>(trimmed) else {
-                    // Ignore stray non-JSON diagnostic lines on stdout
                     continue;
                 };
                 if val.get("id").and_then(|v| v.as_i64()) == Some(expected_id) {
@@ -386,4 +383,69 @@ pub fn render_json_templates(val: &Value, vars: &BTreeMap<String, String>) -> Va
         }
         other => other.clone(),
     }
+}
+
+fn resolve_program_in_env_path(
+    program: &str,
+    working_dir: &Path,
+    env: &BTreeMap<String, String>,
+) -> PathBuf {
+    let p = Path::new(program);
+    if p.is_absolute() || program.contains('/') || program.contains('\\') {
+        if p.is_absolute() {
+            return p.to_path_buf();
+        }
+        let rel = working_dir.join(p);
+        if rel.exists() {
+            return rel;
+        }
+        return p.to_path_buf();
+    }
+
+    let path_var = env
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case("PATH"))
+        .map(|(_, v)| OsString::from(v))
+        .or_else(|| std::env::var_os("PATH"));
+
+    let Some(path_os) = path_var else {
+        return PathBuf::from(program);
+    };
+
+    #[cfg(windows)]
+    let exts: Vec<String> = {
+        let pathext = env
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case("PATHEXT"))
+            .map(|(_, v)| v.clone())
+            .or_else(|| std::env::var("PATHEXT").ok())
+            .unwrap_or_else(|| ".COM;.EXE;.BAT;.CMD".to_string());
+        pathext
+            .split(';')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_ascii_lowercase())
+            .collect()
+    };
+
+    for dir in std::env::split_paths(&path_os) {
+        let direct = dir.join(program);
+        if direct.is_file() {
+            return direct;
+        }
+        #[cfg(windows)]
+        {
+            let lower = program.to_ascii_lowercase();
+            if !exts.iter().any(|ext| lower.ends_with(ext)) {
+                for ext in &exts {
+                    let candidate = dir.join(format!("{program}{ext}"));
+                    if candidate.is_file() {
+                        return candidate;
+                    }
+                }
+            }
+        }
+    }
+
+    PathBuf::from(program)
 }

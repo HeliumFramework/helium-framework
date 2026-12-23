@@ -1,11 +1,13 @@
 mod graph_tools;
 
+pub use graph_tools::MCP_SERVER_INSTRUCTIONS;
+
+use crate::{DecisionHandler, MCP_PROTOCOL_VERSION};
 use anyhow::Result;
-use graph_tools::{dispatch_graph_tool, graph_tool_definitions, MCP_SERVER_INSTRUCTIONS};
+use graph_tools::{dispatch_graph_tool, graph_tool_definitions};
 use helium_core::{
     parse_workflow_file, validate_workflow, validate_workflow_skills_on_disk, HumanDecisionKind,
 };
-use helium_exec::{Engine, MCP_PROTOCOL_VERSION};
 use helium_store::RunStore;
 use serde_json::{json, Value};
 use std::fs;
@@ -13,7 +15,10 @@ use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
 
 /// Runs the Helium MCP server over newline-delimited JSON-RPC 2.0 on stdio.
-pub fn run_mcp_stdio_server(default_workdir: &Path) -> Result<()> {
+pub fn run_mcp_stdio_server(
+    default_workdir: &Path,
+    decision_handler: &dyn DecisionHandler,
+) -> Result<()> {
     let stdin = io::stdin();
     let stdout = io::stdout();
     let mut out = stdout.lock();
@@ -42,7 +47,7 @@ pub fn run_mcp_stdio_server(default_workdir: &Path) -> Result<()> {
             }
         };
 
-        if let Some(resp) = handle_jsonrpc_message(&req, default_workdir) {
+        if let Some(resp) = handle_jsonrpc_message(&req, default_workdir, decision_handler) {
             writeln!(out, "{}", serde_json::to_string(&resp)?)?;
             out.flush()?;
         }
@@ -51,7 +56,11 @@ pub fn run_mcp_stdio_server(default_workdir: &Path) -> Result<()> {
     Ok(())
 }
 
-pub fn handle_jsonrpc_message(req: &Value, default_workdir: &Path) -> Option<Value> {
+pub fn handle_jsonrpc_message(
+    req: &Value,
+    default_workdir: &Path,
+    decision_handler: &dyn DecisionHandler,
+) -> Option<Value> {
     let id = req.get("id").cloned();
     let method = req.get("method").and_then(|v| v.as_str()).unwrap_or("");
     let params = req.get("params").cloned().unwrap_or_else(|| json!({}));
@@ -96,7 +105,7 @@ pub fn handle_jsonrpc_message(req: &Value, default_workdir: &Path) -> Option<Val
                 .get("arguments")
                 .cloned()
                 .unwrap_or_else(|| json!({}));
-            let (text, is_error) = dispatch_tool(name, &args, default_workdir);
+            let (text, is_error) = dispatch_tool(name, &args, default_workdir, decision_handler);
             json!({
                 "jsonrpc": "2.0",
                 "id": id,
@@ -225,7 +234,12 @@ fn resolve_workdir(args: &Value, default_workdir: &Path) -> PathBuf {
         .unwrap_or_else(|| default_workdir.to_path_buf())
 }
 
-fn dispatch_tool(name: &str, args: &Value, default_workdir: &Path) -> (String, bool) {
+fn dispatch_tool(
+    name: &str,
+    args: &Value,
+    default_workdir: &Path,
+    decision_handler: &dyn DecisionHandler,
+) -> (String, bool) {
     let workdir = resolve_workdir(args, default_workdir);
     if let Some(res) = dispatch_graph_tool(name, args, &workdir) {
         return res;
@@ -242,7 +256,7 @@ fn dispatch_tool(name: &str, args: &Value, default_workdir: &Path) -> (String, b
         },
         "helium_get_status" => handle_get_status(args, &workdir),
         "helium_get_review_bundle" => handle_get_review_bundle(args, &workdir),
-        "helium_review_decision" => handle_review_decision(args, &workdir),
+        "helium_review_decision" => handle_review_decision(args, &workdir, decision_handler),
         "helium_inspect_events" => handle_inspect_events(args, &workdir),
         "helium_check_exists" => handle_check_exists(args, &workdir),
         other => (format!("unknown tool '{other}'"), true),
@@ -337,7 +351,11 @@ fn handle_get_review_bundle(args: &Value, workdir: &Path) -> (String, bool) {
     }
 }
 
-fn handle_review_decision(args: &Value, workdir: &Path) -> (String, bool) {
+fn handle_review_decision(
+    args: &Value,
+    workdir: &Path,
+    decision_handler: &dyn DecisionHandler,
+) -> (String, bool) {
     let Some(run_id) = args.get("run_id").and_then(|v| v.as_str()) else {
         return ("missing required argument 'run_id'".to_string(), true);
     };
@@ -359,8 +377,7 @@ fn handle_review_decision(args: &Value, workdir: &Path) -> (String, bool) {
         .get("comment")
         .and_then(|v| v.as_str())
         .map(ToString::to_string);
-    let engine = Engine::default();
-    match engine.record_human_decision(workdir, run_id, decision, comment) {
+    match decision_handler.record_human_decision(workdir, run_id, decision, comment) {
         Ok(state) => (
             serde_json::to_string_pretty(&state).unwrap_or_default(),
             false,

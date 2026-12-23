@@ -609,6 +609,7 @@ dependencies = [
  "helium-core",
  "helium-exec",
  "helium-graph",
+ "helium-mcp",
  "helium-store",
  "hex",
  "rust-embed",
@@ -641,6 +642,7 @@ dependencies = [
  "glob",
  "helium-core",
  "helium-graph",
+ "helium-mcp",
  "helium-store",
  "hex",
  "serde",
@@ -671,6 +673,20 @@ dependencies = [
  "tree-sitter-python",
  "tree-sitter-rust",
  "tree-sitter-typescript",
+]
+
+[[package]]
+name = "helium-mcp"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "helium-core",
+ "helium-graph",
+ "helium-store",
+ "serde_json",
+ "tempfile",
+ "thiserror",
 ]
 
 [[package]]

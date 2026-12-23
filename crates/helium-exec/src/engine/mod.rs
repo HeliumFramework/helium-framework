@@ -658,6 +658,19 @@ impl Engine {
     }
 }
 
+impl helium_mcp::DecisionHandler for Engine {
+    fn record_human_decision(
+        &self,
+        workdir: &Path,
+        run_id: &str,
+        decision: HumanDecisionKind,
+        comment: Option<String>,
+    ) -> Result<RunState, String> {
+        Engine::record_human_decision(self, workdir, run_id, decision, comment)
+            .map_err(|err| err.to_string())
+    }
+}
+
 fn compute_stage_structural_impact(workdir: &Path) -> Option<String> {
     if !workdir.join(".git").exists() {
         return None;
