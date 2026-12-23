@@ -14,6 +14,7 @@ pub const CONTEXT_SCHEMA_VERSION: &str = "helium.context/v1alpha1";
 pub const STACK_INVENTORY_REL: &str = ".helium/context/stack-inventory.json";
 pub const REPO_MAP_REL: &str = ".helium/context/repo-map.md";
 pub const DRIFT_DIFF_REL: &str = ".helium/context/drift-diff.md";
+pub const DEFAULT_MAP_BUDGET_TOKENS: usize = 1_500;
 pub const CURATED_CONTEXT_DOCS: &[&str] = &[
     ".helium/context/architecture.md",
     ".helium/context/infra-and-ops.md",
@@ -117,6 +118,16 @@ pub fn load_inventory(workdir: &Path) -> Result<Option<StackInventory>> {
 }
 
 pub fn write_context_index(workdir: &Path, inv: &StackInventory) -> Result<(PathBuf, PathBuf)> {
+    let (inv_path, map_path, _) =
+        write_context_index_with_budget(workdir, inv, DEFAULT_MAP_BUDGET_TOKENS)?;
+    Ok((inv_path, map_path))
+}
+
+pub fn write_context_index_with_budget(
+    workdir: &Path,
+    inv: &StackInventory,
+    map_budget_tokens: usize,
+) -> Result<(PathBuf, PathBuf, Option<helium_graph::model::IndexSummary>)> {
     let inv_path = workdir.join(STACK_INVENTORY_REL);
     let map_path = workdir.join(REPO_MAP_REL);
     if let Some(parent) = inv_path.parent() {
@@ -127,11 +138,29 @@ pub fn write_context_index(workdir: &Path, inv: &StackInventory) -> Result<(Path
     fs::write(&inv_path, format!("{json}\n"))
         .with_context(|| format!("failed to write {}", inv_path.display()))?;
 
-    let repo_map = render::render_repo_map(workdir, inv);
+    let graph_summary = helium_graph::index_workspace(workdir, false).ok();
+    let pagerank_body = graph_summary
+        .as_ref()
+        .filter(|s| s.files_total > 0)
+        .and_then(|_| helium_graph::build_pagerank_repo_map(workdir, map_budget_tokens).ok())
+        .filter(|s| !s.trim().is_empty());
+
+    let section = match (graph_summary.as_ref(), pagerank_body.as_deref()) {
+        (Some(summary), Some(body)) => Some(render::StructuralMapSection {
+            files_total: summary.files_total,
+            nodes_total: summary.nodes_total,
+            edges_total: summary.edges_total,
+            budget_tokens: map_budget_tokens,
+            body,
+        }),
+        _ => None,
+    };
+
+    let repo_map = render::render_repo_map(workdir, inv, section.as_ref());
     fs::write(&map_path, repo_map)
         .with_context(|| format!("failed to write {}", map_path.display()))?;
 
-    Ok((inv_path, map_path))
+    Ok((inv_path, map_path, graph_summary))
 }
 
 pub fn check_context_drift(workdir: &Path) -> Result<DriftReport> {

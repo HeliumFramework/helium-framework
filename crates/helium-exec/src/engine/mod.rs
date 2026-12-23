@@ -564,6 +564,7 @@ impl Engine {
                             .iter()
                             .map(|a| render_template(a, vars))
                             .collect();
+                        let structural_impact_md = compute_stage_structural_impact(workdir);
                         let bundle_path = store.write_review_bundle(
                             &ReviewBundleInput {
                                 run_id: &state.run_id,
@@ -580,6 +581,7 @@ impl Engine {
                                     .last_feedback
                                     .get(&stage.id)
                                     .map(String::as_str),
+                                structural_impact_md: structural_impact_md.as_deref(),
                             },
                             masker,
                         )?;
@@ -654,4 +656,28 @@ impl Engine {
         store.append_event(RunEvent::RunCompleted, masker)?;
         Ok(state)
     }
+}
+
+fn compute_stage_structural_impact(workdir: &Path) -> Option<String> {
+    if !workdir.join(".git").exists() {
+        return None;
+    }
+    let summary = helium_graph::index_workspace(workdir, false).ok()?;
+    if summary.files_total == 0 {
+        return None;
+    }
+    let report = helium_graph::query_impact(
+        workdir,
+        &helium_graph::impact::ImpactQuery {
+            symbols: Vec::new(),
+            files: Vec::new(),
+            diff_rev: Some("HEAD".to_string()),
+            depth: 3,
+        },
+    )
+    .ok()?;
+    if report.seeds.is_empty() {
+        return None;
+    }
+    Some(helium_graph::impact::render_impact_markdown_pt_br(&report))
 }

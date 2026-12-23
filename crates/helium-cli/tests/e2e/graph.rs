@@ -89,3 +89,182 @@ fn graph_cli_index_status_impact_and_explore_work_multi_language() {
     assert!(explore_stdout.contains("InvoiceService.EmitInvoice"));
     assert!(explore_stdout.contains("PersistInvoice"));
 }
+
+#[test]
+fn context_refresh_enriches_repo_map_with_pagerank_and_sensor_impact_works() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join("src")).unwrap();
+
+    fs::write(
+        root.join("Cargo.toml"),
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/core.rs"),
+        "pub fn calculate_discount(v: u32) -> u32 { v / 10 }\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/service.rs"),
+        "use crate::core::calculate_discount;\npub fn apply_order(v: u32) -> u32 { v - calculate_discount(v) }\n#[test] fn test_apply_order() { assert_eq!(apply_order(100), 90); }\n",
+    )
+    .unwrap();
+
+    // 1. helium context refresh --json populates PageRank AST section in repo-map.md
+    let refresh_out = Command::new(helium_bin())
+        .args(["context", "refresh", "--workdir"])
+        .arg(root)
+        .args(["--map-budget", "1200", "--json"])
+        .output()
+        .unwrap();
+    assert!(
+        refresh_out.status.success(),
+        "context refresh failed: {}",
+        String::from_utf8_lossy(&refresh_out.stderr)
+    );
+    let refresh_json: Value = serde_json::from_slice(&refresh_out.stdout).unwrap();
+    assert_eq!(refresh_json["codegraph_files"], 2);
+    assert!(refresh_json["codegraph_nodes"].as_u64().unwrap() >= 4);
+
+    let repo_map = fs::read_to_string(root.join(".helium/context/repo-map.md")).unwrap();
+    assert!(repo_map.contains("## Mapa Estrutural de Símbolos (PageRank AST)"));
+    assert!(repo_map.contains("calculate_discount"));
+
+    // 2. helium graph impact --sync --sensor-output passes without threshold
+    let sensor_pass = Command::new(helium_bin())
+        .args(["graph", "impact", "--workdir"])
+        .arg(root)
+        .args([
+            "--sync",
+            "--symbol",
+            "calculate_discount",
+            "--sensor-output",
+        ])
+        .output()
+        .unwrap();
+    assert!(sensor_pass.status.success());
+    let pass_json: Value = serde_json::from_slice(&sensor_pass.stdout).unwrap();
+    assert_eq!(pass_json["status"], "pass");
+    assert_eq!(pass_json["metrics"]["seeds_count"], 1);
+    assert!(pass_json["affected_tests"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|t| t == "src/service.rs"));
+
+    // 3. helium graph impact --sensor-output --fail-on-risk low fails cleanly with exit 1
+    let sensor_fail = Command::new(helium_bin())
+        .args(["graph", "impact", "--workdir"])
+        .arg(root)
+        .args([
+            "--symbol",
+            "calculate_discount",
+            "--sensor-output",
+            "--fail-on-risk",
+            "low",
+        ])
+        .output()
+        .unwrap();
+    assert!(!sensor_fail.status.success());
+    let fail_json: Value = serde_json::from_slice(&sensor_fail.stdout).unwrap();
+    assert_eq!(fail_json["status"], "fail");
+}
+
+#[test]
+fn review_bundle_includes_structural_blast_radius_from_git_diff() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join("src")).unwrap();
+
+    fs::write(
+        root.join("src/pricing.rs"),
+        "pub fn compute_tax(amount: u32) -> u32 {\n    amount * 10 / 100\n}\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/checkout.rs"),
+        "use crate::pricing::compute_tax;\npub fn finalize_cart(amount: u32) -> u32 {\n    amount + compute_tax(amount)\n}\n#[test]\nfn test_finalize_cart() {\n    assert_eq!(finalize_cart(100), 110);\n}\n",
+    )
+    .unwrap();
+
+    // Initialize local git repo and commit baseline
+    for args in [
+        &["init"][..],
+        &["config", "user.email", "helium@test.local"],
+        &["config", "user.name", "Helium Test"],
+        &["add", "."],
+        &["commit", "-m", "baseline"],
+    ] {
+        let out = Command::new("git")
+            .args(args)
+            .current_dir(root)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "git {:?} failed: {}",
+            args,
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    // Modify tracked symbol before running workflow with human_gate
+    fs::write(
+        root.join("src/pricing.rs"),
+        "pub fn compute_tax(amount: u32) -> u32 {\n    amount * 15 / 100\n}\n",
+    )
+    .unwrap();
+
+    let wf_path = root.join("wf.yaml");
+    fs::write(
+        &wf_path,
+        r#"apiVersion: helium.dev/v1alpha1
+kind: Workflow
+metadata:
+  name: impact-review-demo
+stages:
+  - id: review
+    name: Revisão de Código
+    steps:
+      - id: noop
+        kind: command
+        run: echo ok
+    human_gate:
+      enabled: true
+      summary: Validar impacto estrutural da alteração de imposto
+"#,
+    )
+    .unwrap();
+
+    let run_out = Command::new(helium_bin())
+        .arg("run")
+        .arg(&wf_path)
+        .arg("--workdir")
+        .arg(root)
+        .output()
+        .unwrap();
+    assert!(
+        run_out.status.success(),
+        "helium run failed: {}",
+        String::from_utf8_lossy(&run_out.stderr)
+    );
+
+    let runs_dir = root.join(".helium/runs");
+    let run_entry = fs::read_dir(&runs_dir)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let bundle_path = run_entry.join("reviews/review/review-bundle.md");
+    let bundle = fs::read_to_string(&bundle_path).unwrap();
+
+    assert!(
+        bundle.contains("## Análise de Impacto Estrutural (Blast Radius)"),
+        "expected blast radius section in review-bundle.md:\n{bundle}"
+    );
+    assert!(bundle.contains("compute_tax"));
+    assert!(bundle.contains("src/checkout.rs"));
+}

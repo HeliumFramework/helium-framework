@@ -288,6 +288,22 @@ impl RiskLevel {
             Self::High => "high",
         }
     }
+
+    pub fn severity_rank(self) -> u8 {
+        match self {
+            Self::Low => 1,
+            Self::Medium => 2,
+            Self::High => 3,
+        }
+    }
+
+    pub fn label_pt_br(self) -> &'static str {
+        match self {
+            Self::Low => "BAIXO",
+            Self::Medium => "MÉDIO",
+            Self::High => "ALTO",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

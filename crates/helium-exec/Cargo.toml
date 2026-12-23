@@ -9,6 +9,7 @@ chrono.workspace = true
 deno_task_shell.workspace = true
 glob.workspace = true
 helium-core = { path = "../helium-core" }
+helium-graph = { path = "../helium-graph" }
 helium-store = { path = "../helium-store" }
 hex.workspace = true
 serde.workspace = true

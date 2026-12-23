@@ -6,8 +6,20 @@ use std::process::Command;
 const MAX_LIST_ITEMS: usize = 25;
 const MAX_DIFF_LINES: usize = 300;
 
+pub struct StructuralMapSection<'a> {
+    pub files_total: usize,
+    pub nodes_total: usize,
+    pub edges_total: usize,
+    pub budget_tokens: usize,
+    pub body: &'a str,
+}
+
 /// Render a compact, token-efficient repository map for on-demand consultation (pt-BR artifact).
-pub fn render_repo_map(workdir: &Path, inv: &StackInventory) -> String {
+pub fn render_repo_map(
+    workdir: &Path,
+    inv: &StackInventory,
+    structural_map: Option<&StructuralMapSection<'_>>,
+) -> String {
     let repo_name = workdir
         .file_name()
         .and_then(|n| n.to_str())
@@ -95,6 +107,15 @@ pub fn render_repo_map(workdir: &Path, inv: &StackInventory) -> String {
                 inv.infrastructure.len() - MAX_LIST_ITEMS
             ));
         }
+    }
+
+    if let Some(graph) = structural_map.filter(|g| !g.body.trim().is_empty()) {
+        out.push_str("\n## Mapa Estrutural de Símbolos (PageRank AST)\n\n");
+        out.push_str(&format!(
+            "> Índice determinístico via `helium-graph`: {} arquivo(s), {} nós, {} arestas (orçamento ~{} tokens).\n\n",
+            graph.files_total, graph.nodes_total, graph.edges_total, graph.budget_tokens
+        ));
+        out.push_str(graph.body);
     }
 
     out

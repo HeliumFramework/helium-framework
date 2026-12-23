@@ -640,6 +640,7 @@ dependencies = [
  "deno_task_shell",
  "glob",
  "helium-core",
+ "helium-graph",
  "helium-store",
  "hex",
  "serde",

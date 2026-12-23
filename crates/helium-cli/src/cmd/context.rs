@@ -1,6 +1,9 @@
 use super::init::write_if_allowed;
 use super::init_templates::render_context_refresh_docs_workflow;
-use crate::context::{self, ContextDriftState, DRIFT_DIFF_REL, REPO_MAP_REL, STACK_INVENTORY_REL};
+use crate::context::{
+    self, ContextDriftState, DEFAULT_MAP_BUDGET_TOKENS, DRIFT_DIFF_REL, REPO_MAP_REL,
+    STACK_INVENTORY_REL,
+};
 use anyhow::Result;
 use clap::Subcommand;
 use std::path::PathBuf;
@@ -27,6 +30,9 @@ pub enum ContextAction {
         /// Overwrite existing refresh workflow file when --docs is set
         #[arg(long)]
         force: bool,
+        /// Approximate token budget for the PageRank AST symbol map in repo-map.md
+        #[arg(long = "map-budget", default_value_t = DEFAULT_MAP_BUDGET_TOKENS)]
+        map_budget: usize,
         /// Emit machine-readable JSON output
         #[arg(long)]
         json: bool,
@@ -83,11 +89,13 @@ pub fn run_context_action(action: ContextAction) -> Result<()> {
             workdir,
             docs,
             force,
+            map_budget,
             json,
         } => {
             let previous = context::load_inventory(&workdir)?;
             let current = context::scan_workspace(&workdir)?;
-            let (inv_path, map_path) = context::write_context_index(&workdir, &current)?;
+            let (inv_path, map_path, graph_summary) =
+                context::write_context_index_with_budget(&workdir, &current, map_budget)?;
 
             let mut diff_path: Option<PathBuf> = None;
             let mut workflow_path: Option<PathBuf> = None;
@@ -110,6 +118,10 @@ pub fn run_context_action(action: ContextAction) -> Result<()> {
                     "languages": current.languages,
                     "manifests_count": current.manifests.len(),
                     "infrastructure_count": current.infrastructure.len(),
+                    "codegraph_files": graph_summary.as_ref().map(|g| g.files_total).unwrap_or(0),
+                    "codegraph_nodes": graph_summary.as_ref().map(|g| g.nodes_total).unwrap_or(0),
+                    "codegraph_edges": graph_summary.as_ref().map(|g| g.edges_total).unwrap_or(0),
+                    "map_budget_tokens": map_budget,
                     "drift_diff_path": diff_path.as_ref().map(|_| DRIFT_DIFF_REL),
                     "refresh_workflow_path": workflow_path.as_ref().map(|_| ".helium/workflows/context-refresh-docs.yaml"),
                 });
@@ -128,6 +140,14 @@ pub fn run_context_action(action: ContextAction) -> Result<()> {
                 current.infrastructure.len(),
                 current.languages.len()
             );
+            if let Some(g) = &graph_summary {
+                if g.files_total > 0 {
+                    println!(
+                        "  AST CodeGraph: {} file(s), {} nodes, {} edges (PageRank budget: {} tokens).",
+                        g.files_total, g.nodes_total, g.edges_total, map_budget
+                    );
+                }
+            }
             if let Some(dp) = diff_path {
                 println!("  Drift diff packet: {}", dp.display());
             }

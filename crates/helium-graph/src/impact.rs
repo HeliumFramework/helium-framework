@@ -294,3 +294,73 @@ fn parse_hunk_new_range(hunk_header: &str) -> Option<(u32, u32)> {
     };
     Some((start.max(1), end.max(1)))
 }
+
+/// Render a human-facing Portuguese (pt-BR) Markdown summary for `review-bundle.md` (ADR-010/011).
+pub fn render_impact_markdown_pt_br(report: &ImpactReport) -> String {
+    const MAX_TABLE_SEEDS: usize = 20;
+    const MAX_LIST_ENTRIES: usize = 25;
+
+    let mut md = String::new();
+    md.push_str(&format!(
+        "- **Risco estrutural geral:** **{}**\n",
+        report.overall_risk.label_pt_br()
+    ));
+    md.push_str(&format!(
+        "- **Resumo:** {} símbolo(s) alterado(s), {} dependente(s) (profundidade ≤ {}), {} arquivo(s) afetado(s), {} suíte(s) de teste relacionada(s)\n\n",
+        report.seeds.len(),
+        report.dependents.len(),
+        report.depth,
+        report.affected_files.len(),
+        report.affected_tests.len()
+    ));
+
+    if !report.seeds.is_empty() {
+        md.push_str(
+            "| Símbolo Alterado | Arquivo | Callers Diretos | Dependentes Transitivos | Risco |\n",
+        );
+        md.push_str("| :--- | :--- | :---: | :---: | :---: |\n");
+        for seed in report.seeds.iter().take(MAX_TABLE_SEEDS) {
+            md.push_str(&format!(
+                "| `{}` ({}) | `{}:{}` | {} | {} | **{}** |\n",
+                seed.qualified_name,
+                seed.kind.as_str(),
+                seed.file_path,
+                seed.start_line,
+                seed.direct_dependents,
+                seed.transitive_dependents,
+                seed.risk.label_pt_br()
+            ));
+        }
+        if report.seeds.len() > MAX_TABLE_SEEDS {
+            md.push_str(&format!(
+                "\n_... e mais {} símbolo(s) alterado(s)._\n",
+                report.seeds.len() - MAX_TABLE_SEEDS
+            ));
+        }
+        md.push('\n');
+    }
+
+    if !report.affected_tests.is_empty() {
+        md.push_str("### Testes Relacionados (Blast Radius)\n\n");
+        for test_file in report.affected_tests.iter().take(MAX_LIST_ENTRIES) {
+            md.push_str(&format!("- `{test_file}`\n"));
+        }
+        md.push('\n');
+    }
+
+    if !report.affected_files.is_empty() {
+        md.push_str("### Arquivos Impactados\n\n");
+        for file in report.affected_files.iter().take(MAX_LIST_ENTRIES) {
+            md.push_str(&format!("- `{file}`\n"));
+        }
+        if report.affected_files.len() > MAX_LIST_ENTRIES {
+            md.push_str(&format!(
+                "- _... e mais {} arquivo(s)_\n",
+                report.affected_files.len() - MAX_LIST_ENTRIES
+            ));
+        }
+        md.push('\n');
+    }
+
+    md
+}

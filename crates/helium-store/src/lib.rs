@@ -71,6 +71,7 @@ pub struct ReviewBundleInput<'a> {
     pub sensors: &'a [SensorReport],
     pub review_artifacts: &'a [String],
     pub prior_feedback: Option<&'a str>,
+    pub structural_impact_md: Option<&'a str>,
 }
 
 #[derive(Debug, Clone)]
@@ -464,6 +465,16 @@ impl RunStore {
             md.push('\n');
         }
 
+        if let Some(impact_md) = input
+            .structural_impact_md
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            md.push_str("## Análise de Impacto Estrutural (Blast Radius)\n\n");
+            md.push_str(impact_md);
+            md.push_str("\n\n");
+        }
+
         if !input.guides.is_empty() {
             md.push_str("## Guias Utilizados\n\n");
             for g in input.guides {
@@ -590,6 +601,7 @@ mod tests {
                     sensors: &[],
                     review_artifacts: &[],
                     prior_feedback: None,
+                    structural_impact_md: None,
                 },
                 &masker,
             )

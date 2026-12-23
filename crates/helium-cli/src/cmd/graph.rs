@@ -1,9 +1,27 @@
 use anyhow::{bail, Result};
-use clap::Subcommand;
+use clap::{Subcommand, ValueEnum};
 use helium_graph::explore::format_explore_markdown;
 use helium_graph::impact::ImpactQuery;
+use helium_graph::model::{ImpactReport, RiskLevel};
 use helium_graph::{graph_status, index_workspace, query_explore, query_impact};
 use std::path::PathBuf;
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub enum RiskThreshold {
+    Low,
+    Medium,
+    High,
+}
+
+impl RiskThreshold {
+    fn to_risk_level(self) -> RiskLevel {
+        match self {
+            Self::Low => RiskLevel::Low,
+            Self::Medium => RiskLevel::Medium,
+            Self::High => RiskLevel::High,
+        }
+    }
+}
 
 #[derive(Debug, Subcommand)]
 pub enum GraphAction {
@@ -33,6 +51,9 @@ pub enum GraphAction {
         /// Target workspace directory
         #[arg(long, default_value = ".")]
         workdir: PathBuf,
+        /// Incrementally sync the AST graph before computing impact
+        #[arg(long)]
+        sync: bool,
         /// Git revision/range to diff against (e.g. HEAD, main..HEAD)
         #[arg(long)]
         diff: Option<String>,
@@ -48,6 +69,12 @@ pub enum GraphAction {
         /// Emit machine-readable JSON
         #[arg(long)]
         json: bool,
+        /// Emit structured Helium sensor JSON (status, summary, metrics, findings)
+        #[arg(long = "sensor-output")]
+        sensor_output: bool,
+        /// Fail (exit 1) if overall structural risk meets or exceeds this threshold
+        #[arg(long = "fail-on-risk", value_enum)]
+        fail_on_risk: Option<RiskThreshold>,
     },
     /// Explore matching symbols with verbatim line-numbered source, call paths, and blast radius
     Explore {
@@ -137,14 +164,20 @@ pub fn run_graph_action(action: GraphAction) -> Result<()> {
         }
         GraphAction::Impact {
             workdir,
+            sync,
             diff,
             files,
             symbols,
             depth,
             json,
+            sensor_output,
+            fail_on_risk,
         } => {
             if diff.is_none() && files.is_empty() && symbols.is_empty() {
                 bail!("provide at least one of --diff <rev>, --file <path>, or --symbol <name>");
+            }
+            if sync {
+                let _ = index_workspace(&workdir, false)?;
             }
             let report = query_impact(
                 &workdir,
@@ -155,6 +188,20 @@ pub fn run_graph_action(action: GraphAction) -> Result<()> {
                     depth,
                 },
             )?;
+
+            let risk_failed = fail_on_risk.is_some_and(|threshold| {
+                report.overall_risk.severity_rank() >= threshold.to_risk_level().severity_rank()
+            });
+
+            if sensor_output {
+                let payload = build_impact_sensor_payload(&report, risk_failed, fail_on_risk);
+                println!("{}", serde_json::to_string(&payload)?);
+                if risk_failed {
+                    std::process::exit(1);
+                }
+                return Ok(());
+            }
+
             if json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
             } else {
@@ -181,6 +228,10 @@ pub fn run_graph_action(action: GraphAction) -> Result<()> {
                     println!("  test: {test_file}");
                 }
             }
+
+            if risk_failed {
+                std::process::exit(1);
+            }
             Ok(())
         }
         GraphAction::Explore {
@@ -198,4 +249,57 @@ pub fn run_graph_action(action: GraphAction) -> Result<()> {
             Ok(())
         }
     }
+}
+
+fn build_impact_sensor_payload(
+    report: &ImpactReport,
+    failed: bool,
+    threshold: Option<RiskThreshold>,
+) -> serde_json::Value {
+    let mut findings = Vec::new();
+    for seed in report.seeds.iter().take(15) {
+        if seed.risk != RiskLevel::Low || failed {
+            findings.push(format!(
+                "{} ({}:{}) -> direct={} transitive={} risk={}",
+                seed.qualified_name,
+                seed.file_path,
+                seed.start_line,
+                seed.direct_dependents,
+                seed.transitive_dependents,
+                seed.risk.as_str()
+            ));
+        }
+    }
+    if failed {
+        if let Some(th) = threshold {
+            findings.push(format!(
+                "overall structural risk '{}' meets/exceeds threshold '{}'",
+                report.overall_risk.as_str(),
+                th.to_risk_level().as_str()
+            ));
+        }
+    }
+
+    serde_json::json!({
+        "status": if failed { "fail" } else { "pass" },
+        "summary": format!(
+            "Structural impact risk={}: {} seed(s), {} dependent(s), {} affected file(s), {} affected test(s)",
+            report.overall_risk.as_str(),
+            report.seeds.len(),
+            report.dependents.len(),
+            report.affected_files.len(),
+            report.affected_tests.len()
+        ),
+        "metrics": {
+            "overall_risk": report.overall_risk.as_str(),
+            "seeds_count": report.seeds.len(),
+            "dependents_count": report.dependents.len(),
+            "affected_files_count": report.affected_files.len(),
+            "affected_tests_count": report.affected_tests.len(),
+            "depth": report.depth
+        },
+        "affected_files": report.affected_files,
+        "affected_tests": report.affected_tests,
+        "findings": findings
+    })
 }

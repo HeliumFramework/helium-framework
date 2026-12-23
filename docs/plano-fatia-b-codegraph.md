@@ -18,7 +18,7 @@ Este documento acompanha a implementação incremental da **Fatia B** conforme d
 | :--- | :---: | :--- | :---: |
 | **B0 — Documentação & ADR** | P0 | Estudo de mercado (`estado-da-arte-codegraph.md`), `ADR-011` e este plano | `[x]` Concluída |
 | **B1 — Núcleo `crates/helium-graph` + CLI** | P1 | Extratores AST (7 famílias / 9 variantes), SQLite determinístico sem drift, PageRank, `impact`, `explore` e comandos `helium graph` | `[x]` Concluída |
-| **B2 — Integração no Harness (Feedforward & Review)** | P1 | PageRank no `.helium/context/repo-map.md`, seção de *Blast Radius* no `review-bundle.md`, integração com `helium ui` e sensor JSON | `[ ]` Pendente |
+| **B2 — Integração no Harness (Feedforward & Review)** | P1 | PageRank no `.helium/context/repo-map.md`, seção de *Blast Radius* no `review-bundle.md`, integração com `helium ui` e sensor JSON | `[x]` Concluída |
 | **B3 — MCP Enxuto & Receitas Externas** | P2 | Ferramentas `helium_code_explore` e `helium_code_impact` no `helium mcp serve` + receitas documentadas de `mcp_servers` para `codegraph` e `Serena` | `[ ]` Pendente |
 
 ---
@@ -68,14 +68,14 @@ Este documento acompanha a implementação incremental da **Fatia B** conforme d
 
 ### Sub-fatia B2 (P1) — Integração Determinística com o Harness (Feedforward & Revisão)
 
-- [ ] **B2.1 `helium context` enriquecido com PageRank**
+- [x] **B2.1 `helium context` enriquecido com PageRank**
   - `helium context init` e `helium context refresh` atualizam `.helium/context/codegraph.db` e inserem no `.helium/context/repo-map.md` a seção **"Mapa Estrutural de Símbolos (PageRank)"** respeitando orçamento de tokens (default configurável, ex.: `--map-budget`).
-- [ ] **B2.2 Seção automática de *Blast Radius* no `review-bundle.md`**
+- [x] **B2.2 Seção automática de *Blast Radius* no `review-bundle.md`**
   - Ao montar `review-bundle.md` antes de um `human_gate`, calcular impacto estrutural do `git diff` atual (símbolos alterados, *callers* impactados, classificação de risco por *fan-in* e testes relacionados) e renderizar em pt-BR no bundle.
   - Garantir degradação graciosa (se o workspace não for repositório git ou não tiver arquivos nas linguagens indexadas, não falhar o gate).
-- [ ] **B2.3 Contrato de sensor estrutural**
+- [x] **B2.3 Contrato de sensor estrutural**
   - Permitir uso direto de `helium graph impact --diff HEAD --json` (ou flag `--sensor-output`) emitindo payload compatível com sensores determinísticos do Helium (`status`, `summary`, `metrics`, `findings`).
-- [ ] **B2.4 Validação da Sub-fatia B2**
+- [x] **B2.4 Validação da Sub-fatia B2**
   - Testes E2E validando `helium context init` com `repo-map.md` enriquecido e `review-bundle.md` contendo tabela de impacto estrutural.
 
 ---
