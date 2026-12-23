@@ -151,7 +151,13 @@ pub fn run_check_action(action: CheckAction) -> Result<()> {
                 .current_dir(&workdir)
                 .output();
             let diff_out = Command::new("git")
-                .args(["diff"])
+                .args([
+                    "diff",
+                    "--no-ext-diff",
+                    "--",
+                    ".",
+                    ":(exclude).helium/runs/**",
+                ])
                 .current_dir(&workdir)
                 .output();
 
@@ -172,13 +178,14 @@ pub fn run_check_action(action: CheckAction) -> Result<()> {
                     } else {
                         body.push_str(&df_txt);
                     }
+                    append_staged_and_new(&workdir, &mut body)?;
                 }
                 _ => {
                     body.push_str("# git diff unavailable (directory is not a git repository)\n");
                 }
             }
             fs::write(&target, body)?;
-            println!("Wrote diff snapshot to {}", target.display());
+            eprintln!("Wrote diff snapshot to {}", target.display());
         }
         CheckAction::RepoSnapshot { out, workdir } => {
             let target = resolve_check_write_path(&workdir, &out);
@@ -231,7 +238,7 @@ pub fn run_check_action(action: CheckAction) -> Result<()> {
             }
 
             fs::write(&target, body)?;
-            println!("Wrote repo snapshot to {}", target.display());
+            eprintln!("Wrote repo snapshot to {}", target.display());
         }
     }
     Ok(())
@@ -263,4 +270,91 @@ fn resolve_check_write_path(workdir: &Path, raw: &str) -> PathBuf {
         return PathBuf::from(std::env::var("HELIUM_RUN_DIR").unwrap()).join(p);
     }
     workdir.join(p)
+}
+
+// Never add files to the index just to obtain review evidence.
+fn append_staged_and_new(root: &Path, body: &mut String) -> Result<()> {
+    let git = |args: &[&str]| -> Result<Vec<u8>> {
+        let out = Command::new("git").current_dir(root).args(args).output()?;
+        anyhow::ensure!(
+            out.status.success(),
+            "git failed to collect review evidence"
+        );
+        Ok(out.stdout)
+    };
+    let staged = git(&[
+        "diff",
+        "--cached",
+        "--no-ext-diff",
+        "--",
+        ".",
+        ":(exclude).helium/runs/**",
+    ])?;
+    body.push_str("\n# git diff --cached\n");
+    body.push_str(&String::from_utf8_lossy(&staged));
+    let new = git(&[
+        "ls-files",
+        "-z",
+        "--others",
+        "--exclude-standard",
+        "--",
+        ".",
+        ":(exclude).helium/**",
+    ])?;
+    body.push_str("\n# Untracked source files\n");
+    let mut remaining = 1024 * 1024;
+    for raw in new.split(|b| *b == 0).filter(|p| !p.is_empty()) {
+        let Ok(rel) = std::str::from_utf8(raw) else {
+            continue;
+        };
+        let path = root.join(rel);
+        // Avoid copying arbitrary untracked credentials, binary data or links into a bundle.
+        let ext = path
+            .extension()
+            .and_then(|s| s.to_str())
+            .unwrap_or_default();
+        if !matches!(
+            ext,
+            "rs" | "ts"
+                | "tsx"
+                | "js"
+                | "jsx"
+                | "vue"
+                | "go"
+                | "py"
+                | "java"
+                | "cs"
+                | "css"
+                | "html"
+                | "md"
+                | "txt"
+                | "c"
+                | "cpp"
+                | "h"
+                | "rb"
+                | "php"
+                | "kt"
+                | "swift"
+        ) {
+            continue;
+        }
+        let meta = path.symlink_metadata()?;
+        if !meta.is_file() || meta.len() > remaining.min(256 * 1024) {
+            continue;
+        }
+        let Ok(text) = fs::read_to_string(&path) else {
+            continue;
+        };
+        remaining = remaining.saturating_sub(meta.len());
+        body.push_str(&format!(
+            "\ndiff --git a/{rel} b/{rel}\n--- /dev/null\n+++ b/{rel}\n@@ -0,0 +1,{} @@\n",
+            text.lines().count()
+        ));
+        for line in text.lines() {
+            body.push('+');
+            body.push_str(line);
+            body.push('\n');
+        }
+    }
+    Ok(())
 }
