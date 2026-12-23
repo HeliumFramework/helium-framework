@@ -356,3 +356,107 @@ fn official_skills_evals_json_files_are_valid_and_complete() {
         }
     }
 }
+
+#[test]
+fn e2e_skills_export_and_init_support_all_harness_targets_and_plugin_manifests() {
+    // 1. Validate root multi-harness plugin manifests are valid JSON
+    for manifest_rel in [
+        ".antigravity-plugin/plugin.json",
+        ".claude-plugin/plugin.json",
+        ".codex-plugin/plugin.json",
+    ] {
+        let path = repo_root().join(manifest_rel);
+        assert!(path.is_file(), "missing plugin manifest: {manifest_rel}");
+        let raw = fs::read_to_string(&path).unwrap();
+        let val: serde_json::Value = serde_json::from_str(&raw)
+            .unwrap_or_else(|e| panic!("invalid JSON in {manifest_rel}: {e}"));
+        assert_eq!(val["name"].as_str(), Some("helium-framework"));
+    }
+
+    // 2. Verify `helium skills export --target <harness>` for all 6 supported ecosystems
+    let cases = [
+        ("codex", ".agents/skills"),
+        ("antigravity", ".agents/skills"),
+        ("claude-code", ".claude/skills"),
+        ("opencode", ".opencode/skills"),
+        ("deepseek", ".dsh/skills"),
+        ("kiro-cli", ".kiro/skills"),
+    ];
+
+    for (target, expected_dir) in cases {
+        let tmp = tempdir().unwrap();
+        let out = Command::new(helium_bin())
+            .args([
+                "skills",
+                "export",
+                "intent-capture",
+                "--target",
+                target,
+                "--workdir",
+                tmp.path().to_str().unwrap(),
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "skills export --target {target} failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let skill_dir = tmp.path().join(expected_dir).join("intent-capture");
+        assert!(
+            skill_dir.join("SKILL.md").is_file(),
+            "missing SKILL.md for target '{target}'"
+        );
+        assert!(
+            skill_dir
+                .join("references")
+                .join("taxonomia-ambiguidade.md")
+                .is_file(),
+            "missing reference guide for target '{target}'"
+        );
+        assert!(
+            skill_dir.join("agents").join("openai.yaml").is_file(),
+            "missing agents/openai.yaml for target '{target}'"
+        );
+    }
+
+    // 3. Verify `helium init --target kiro-cli` scaffolds into `.kiro/skills` and validates cleanly
+    let kiro_tmp = tempdir().unwrap();
+    let init_out = Command::new(helium_bin())
+        .args([
+            "init",
+            "--target",
+            "kiro-cli",
+            "--workdir",
+            kiro_tmp.path().to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        init_out.status.success(),
+        "helium init --target kiro-cli failed: {}",
+        String::from_utf8_lossy(&init_out.stderr)
+    );
+    assert!(kiro_tmp
+        .path()
+        .join(".kiro/skills/intent-capture/SKILL.md")
+        .is_file());
+    let val_out = Command::new(helium_bin())
+        .args([
+            "validate",
+            kiro_tmp
+                .path()
+                .join(".helium/workflows/sdlc.yaml")
+                .to_str()
+                .unwrap(),
+            "--workdir",
+            kiro_tmp.path().to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        val_out.status.success(),
+        "workflow initialized with --target kiro-cli failed validation: {}",
+        String::from_utf8_lossy(&val_out.stderr)
+    );
+}

@@ -1,0 +1,24 @@
+{
+  "name": "helium-framework",
+  "displayName": "Helium Framework Skills",
+  "version": "0.2.0",
+  "description": "Catálogo oficial de skills agênticas em pt-BR para Spec-Driven Development, TDD sistemático, code review independente e engenharia de contexto.",
+  "suggestedPrompts": [
+    "Quero capturar a intenção de uma nova funcionalidade antes de planejar a arquitetura",
+    "Vamos investigar a causa raiz de um bug usando TDD sistemático"
+  ],
+  "category": "Developer Tools",
+  "keywords": [
+    "helium",
+    "harness-engineering",
+    "sdd",
+    "skills",
+    "tdd",
+    "code-review",
+    "pt-br"
+  ],
+  "author": {
+    "name": "Helium Framework"
+  },
+  "license": "MIT OR Apache-2.0"
+}

@@ -1,0 +1,5 @@
+interface:
+  display_name: "Analista de Discovery (Fase 1)"
+  short_description: "Mapeia áreas afetadas, invariantes, opções de abordagem e riscos"
+  brand_color: "#3B82F6"
+  default_prompt: "Use $discovery-analyst para mapear arquivos afetados, invariantes, opções de abordagem e riscos técnicos no repositório."

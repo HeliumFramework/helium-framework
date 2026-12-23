@@ -1,0 +1,5 @@
+interface:
+  display_name: "Autor de Skills Helium"
+  short_description: "Cria, refatora e estrutura evals de skills no padrão Helium"
+  brand_color: "#EC4899"
+  default_prompt: "Use $skill-author para criar ou refatorar uma skill no padrão agentskills.io e Helium com evals/evals.json."

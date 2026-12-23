@@ -8,7 +8,7 @@ O Helium não se limita a orquestrar comandos nem a empilhar prompts: ele integr
 
 - **Orquestrador determinístico em Rust (0 skills no orquestrador):** controla ordem de estágios, *Context Reset* entre fases, loops (`max_iterations`), proteção criptográfica de caminhos críticos (`immutable_paths` SHA-256), sandboxes locais ou em container, sensores (`command`, `mcp` e avaliadores isolados) e portões humanos auditáveis (`review-bundle.md` + `helium ui`).
 - **Skills agênticas injetadas por fase e por papel:** instruções procedimentais curtas e curadas no padrão aberto `agentskills.io`, injetadas explicitamente apenas nos agentes daquela fase/etapa (ex.: skill de arquitetura no gerador e skill crítica isolada no avaliador), evitando *context rot* e preservando a separação entre quem gera e quem aprova.
-  - **Disponível hoje (Fatia A completa):** motor `helium-core` 100% puro e declarativo em runtime (zero skills no código do motor; resolve apenas disco via `skill_paths` no YAML -> `.helium/skills/` -> `.agents/skills/` -> `HELIUM_SKILLS_DIR`), catálogo oficial com 9 skills em `skills/` na raiz do repositório (8 de SDLC/Bugfix/Contexto + meta-skill `skill-author`, com `references/` e `evals/evals.json`), CLI `helium skills list [--templates]/show/export [--from]/validate`, mini-formulário interativo de `questions.json` na `helium ui`, `helium init` com inventário determinístico (0 tokens) e `helium context status/refresh [--docs]` (compatível com Kiro, Codex CLI, Claude Code, OpenCode, Gemini CLI e VS Code Copilot).
+  - **Disponível hoje (Fatia A completa):** motor `helium-core` 100% puro e declarativo em runtime (zero skills no código do motor; resolve apenas disco via `skill_paths` no YAML -> `.helium/skills/` -> `.agents/skills/` -> `HELIUM_SKILLS_DIR`), catálogo oficial com 9 skills em `skills/` na raiz do repositório (8 de SDLC/Bugfix/Contexto + meta-skill `skill-author`, com `references/`, `evals/evals.json` e `agents/openai.yaml`), CLI `helium skills list [--templates]/show/export [--target <harness>] [--from]/validate`, mini-formulário interativo de `questions.json` na `helium ui`, `helium init [--target <harness>]` com inventário determinístico (0 tokens) e `helium context status/refresh [--docs]` (interoperável com **Codex, Claude Code, Antigravity, OpenCode, DeepSeek Harness (`dsh`), `kiro-cli`, Gemini CLI e VS Code Copilot**).
   - **Próxima entrega planejada (Fatia B):** Code Graph AST local com Tree-sitter embutido em Rust e ferramentas MCP de análise de impacto estrutural.
 
 ## Estrutura do Repositório
@@ -80,14 +80,17 @@ cargo run -p helium-cli -- ui --port 7070
 # Expor o Helium como servidor MCP via stdio (JSON-RPC 2.0)
 cargo run -p helium-cli -- mcp serve --workdir .
 
-# Inicializar projeto (inventário determinístico 0 tokens, .agents/skills e workflow inicial)
+# Inicializar projeto (inventário determinístico 0 tokens, skills e workflow inicial)
+# --target aceita: agents (padrão universal), codex, antigravity, claude-code, opencode, deepseek (dsh), kiro-cli, helium
 cargo run -p helium-cli -- init --preset sdlc --analyze
+cargo run -p helium-cli -- init --preset sdlc --target kiro-cli
 cargo run -p helium-cli -- context status
 cargo run -p helium-cli -- context refresh --docs
 
-# Inspecionar moldes, materializar (.agents/skills/) e validar skills agênticas declarativas
+# Inspecionar moldes, materializar (universal .agents/skills/ ou pasta nativa via --target) e validar skills
 cargo run -p helium-cli -- skills list --templates
 cargo run -p helium-cli -- skills export --all
+cargo run -p helium-cli -- skills export --all --target claude-code
 cargo run -p helium-cli -- skills list
 cargo run -p helium-cli -- skills show intent-capture
 cargo run -p helium-cli -- skills validate

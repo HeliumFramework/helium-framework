@@ -3,8 +3,8 @@
 //!
 //! By design (ADR-007), the `helium-core` orchestration engine is 100% pure and declarative at
 //! runtime: it NEVER loads hidden built-in skills from the binary. These templates live in the
-//! repository root (`skills/`) and are only materialized onto disk as real `SKILL.md` (and
-//! optional Level-3 `references/` files) when explicitly requested by the user.
+//! repository root (`skills/`) and are only materialized onto disk as real `SKILL.md` (plus
+//! Level-3 `references/` and `agents/openai.yaml` metadata) when explicitly requested by the user.
 
 use helium_core::{
     parse_skill_markdown, write_skill_bundle, SkillDocument, SkillError, SkillSource,
@@ -26,70 +26,114 @@ pub const STARTER_SKILL_TEMPLATES: &[StarterSkillTemplate] = &[
     StarterSkillTemplate {
         name: "intent-capture",
         raw: include_str!("../../../skills/intent-capture/SKILL.md"),
-        files: &[StarterSkillFile {
-            rel_path: "references/taxonomia-ambiguidade.md",
-            content: include_str!(
-                "../../../skills/intent-capture/references/taxonomia-ambiguidade.md"
-            ),
-        }],
+        files: &[
+            StarterSkillFile {
+                rel_path: "references/taxonomia-ambiguidade.md",
+                content: include_str!(
+                    "../../../skills/intent-capture/references/taxonomia-ambiguidade.md"
+                ),
+            },
+            StarterSkillFile {
+                rel_path: "agents/openai.yaml",
+                content: include_str!("../../../skills/intent-capture/agents/openai.yaml"),
+            },
+        ],
     },
     StarterSkillTemplate {
         name: "discovery-analyst",
         raw: include_str!("../../../skills/discovery-analyst/SKILL.md"),
-        files: &[],
+        files: &[StarterSkillFile {
+            rel_path: "agents/openai.yaml",
+            content: include_str!("../../../skills/discovery-analyst/agents/openai.yaml"),
+        }],
     },
     StarterSkillTemplate {
         name: "tech-spec-architect",
         raw: include_str!("../../../skills/tech-spec-architect/SKILL.md"),
-        files: &[StarterSkillFile {
-            rel_path: "references/modelo-plano-tarefas.md",
-            content: include_str!(
-                "../../../skills/tech-spec-architect/references/modelo-plano-tarefas.md"
-            ),
-        }],
+        files: &[
+            StarterSkillFile {
+                rel_path: "references/modelo-plano-tarefas.md",
+                content: include_str!(
+                    "../../../skills/tech-spec-architect/references/modelo-plano-tarefas.md"
+                ),
+            },
+            StarterSkillFile {
+                rel_path: "agents/openai.yaml",
+                content: include_str!("../../../skills/tech-spec-architect/agents/openai.yaml"),
+            },
+        ],
     },
     StarterSkillTemplate {
         name: "spec-critic",
         raw: include_str!("../../../skills/spec-critic/SKILL.md"),
-        files: &[],
+        files: &[StarterSkillFile {
+            rel_path: "agents/openai.yaml",
+            content: include_str!("../../../skills/spec-critic/agents/openai.yaml"),
+        }],
     },
     StarterSkillTemplate {
         name: "pragmatic-implementer",
         raw: include_str!("../../../skills/pragmatic-implementer/SKILL.md"),
-        files: &[],
+        files: &[StarterSkillFile {
+            rel_path: "agents/openai.yaml",
+            content: include_str!("../../../skills/pragmatic-implementer/agents/openai.yaml"),
+        }],
     },
     StarterSkillTemplate {
         name: "tdd-bugfix",
         raw: include_str!("../../../skills/tdd-bugfix/SKILL.md"),
-        files: &[StarterSkillFile {
-            rel_path: "references/rastreamento-causa-raiz.md",
-            content: include_str!(
-                "../../../skills/tdd-bugfix/references/rastreamento-causa-raiz.md"
-            ),
-        }],
+        files: &[
+            StarterSkillFile {
+                rel_path: "references/rastreamento-causa-raiz.md",
+                content: include_str!(
+                    "../../../skills/tdd-bugfix/references/rastreamento-causa-raiz.md"
+                ),
+            },
+            StarterSkillFile {
+                rel_path: "agents/openai.yaml",
+                content: include_str!("../../../skills/tdd-bugfix/agents/openai.yaml"),
+            },
+        ],
     },
     StarterSkillTemplate {
         name: "independent-code-reviewer",
         raw: include_str!("../../../skills/independent-code-reviewer/SKILL.md"),
-        files: &[StarterSkillFile {
-            rel_path: "references/checklist-seguranca.md",
-            content: include_str!(
-                "../../../skills/independent-code-reviewer/references/checklist-seguranca.md"
-            ),
-        }],
+        files: &[
+            StarterSkillFile {
+                rel_path: "references/checklist-seguranca.md",
+                content: include_str!(
+                    "../../../skills/independent-code-reviewer/references/checklist-seguranca.md"
+                ),
+            },
+            StarterSkillFile {
+                rel_path: "agents/openai.yaml",
+                content: include_str!(
+                    "../../../skills/independent-code-reviewer/agents/openai.yaml"
+                ),
+            },
+        ],
     },
     StarterSkillTemplate {
         name: "repo-cartographer",
         raw: include_str!("../../../skills/repo-cartographer/SKILL.md"),
-        files: &[],
+        files: &[StarterSkillFile {
+            rel_path: "agents/openai.yaml",
+            content: include_str!("../../../skills/repo-cartographer/agents/openai.yaml"),
+        }],
     },
     StarterSkillTemplate {
         name: "skill-author",
         raw: include_str!("../../../skills/skill-author/SKILL.md"),
-        files: &[StarterSkillFile {
-            rel_path: "references/guia-evals.md",
-            content: include_str!("../../../skills/skill-author/references/guia-evals.md"),
-        }],
+        files: &[
+            StarterSkillFile {
+                rel_path: "references/guia-evals.md",
+                content: include_str!("../../../skills/skill-author/references/guia-evals.md"),
+            },
+            StarterSkillFile {
+                rel_path: "agents/openai.yaml",
+                content: include_str!("../../../skills/skill-author/agents/openai.yaml"),
+            },
+        ],
     },
 ];
 
@@ -131,10 +175,10 @@ mod tests {
         for tpl in STARTER_SKILL_TEMPLATES {
             let written = export_starter_template(tpl, tmp.path(), true)
                 .unwrap_or_else(|e| panic!("failed to export template '{}': {e}", tpl.name));
-            let skill_dir = written.parent();
+            let skill_dir = written.parent().expect("skill dir");
             let doc = parse_starter_template(tpl)
                 .unwrap_or_else(|e| panic!("failed to parse template '{}': {e}", tpl.name));
-            let issues = validate_skill_document_in_dir(&doc, Some(tpl.name), skill_dir);
+            let issues = validate_skill_document_in_dir(&doc, Some(tpl.name), Some(skill_dir));
             assert!(
                 issues.is_empty(),
                 "starter template '{}' has validation issues: {issues:?}",
@@ -145,6 +189,43 @@ mod tests {
                 "starter template '{}' should stay concise (<= 180 lines), got {}",
                 tpl.name,
                 doc.line_count
+            );
+
+            // Verify Codex/OpenAI harness metadata is materialized and valid
+            let openai_yaml_path = skill_dir.join("agents").join("openai.yaml");
+            assert!(
+                openai_yaml_path.is_file(),
+                "starter template '{}' must include agents/openai.yaml",
+                tpl.name
+            );
+            let raw_meta = std::fs::read_to_string(&openai_yaml_path).unwrap();
+            let meta: serde_yaml::Value = serde_yaml::from_str(&raw_meta)
+                .unwrap_or_else(|e| panic!("invalid openai.yaml for '{}': {e}", tpl.name));
+            let iface = &meta["interface"];
+            assert!(
+                !iface["display_name"]
+                    .as_str()
+                    .unwrap_or("")
+                    .trim()
+                    .is_empty(),
+                "missing interface.display_name for '{}'",
+                tpl.name
+            );
+            assert!(
+                !iface["short_description"]
+                    .as_str()
+                    .unwrap_or("")
+                    .trim()
+                    .is_empty(),
+                "missing interface.short_description for '{}'",
+                tpl.name
+            );
+            let default_prompt = iface["default_prompt"].as_str().unwrap_or("");
+            assert!(
+                default_prompt.contains(&format!("${}", tpl.name)),
+                "interface.default_prompt for '{}' must mention '${}'",
+                tpl.name,
+                tpl.name
             );
         }
     }

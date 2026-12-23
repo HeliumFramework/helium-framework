@@ -1,0 +1,5 @@
+interface:
+  display_name: "Cartógrafo de Repositório"
+  short_description: "Sintetiza guias enxutos de arquitetura, infra e invariantes"
+  brand_color: "#14B8A6"
+  default_prompt: "Use $repo-cartographer para sintetizar ou atualizar de forma enxuta os guias em .helium/context/."

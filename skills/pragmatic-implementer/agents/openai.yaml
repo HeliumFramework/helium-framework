@@ -1,0 +1,5 @@
+interface:
+  display_name: "Implementador Pragmático (Fase 3)"
+  short_description: "Implementa spec aprovada com diff cirúrgico e verificação fresca"
+  brand_color: "#10B981"
+  default_prompt: "Use $pragmatic-implementer para implementar a Tech Spec aprovada com mudanças cirúrgicas e evidência real de verificação."

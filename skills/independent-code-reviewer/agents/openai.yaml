@@ -1,0 +1,5 @@
+interface:
+  display_name: "Revisor Independente (Fase 4)"
+  short_description: "Revisa git diff em 2 passadas frente a critérios e segurança"
+  brand_color: "#8B5CF6"
+  default_prompt: "Use $independent-code-reviewer para revisar o git diff em modo somente leitura frente aos critérios de aceite e segurança."

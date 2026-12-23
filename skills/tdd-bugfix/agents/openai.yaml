@@ -1,0 +1,5 @@
+interface:
+  display_name: "Correção Sistemática TDD"
+  short_description: "Investiga causa raiz e aplica Red-Green-Refactor com teste protegido"
+  brand_color: "#EF4444"
+  default_prompt: "Use $tdd-bugfix para investigar a causa raiz do bug, criar o teste Red falhando e aplicar a correção mínima."

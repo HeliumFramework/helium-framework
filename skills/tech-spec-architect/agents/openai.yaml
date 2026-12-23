@@ -1,0 +1,5 @@
+interface:
+  display_name: "Arquiteto de Tech Spec (Fase 2)"
+  short_description: "Desenha spec técnica, plano de tarefas e critérios verificáveis"
+  brand_color: "#6366F1"
+  default_prompt: "Use $tech-spec-architect para transformar o discovery aprovado em Tech Spec, plano de tarefas e critérios de aceite verificáveis."

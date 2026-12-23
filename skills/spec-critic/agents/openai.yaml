@@ -1,0 +1,5 @@
+interface:
+  display_name: "Crítico de Especificação (Fase 2)"
+  short_description: "Audita Tech Spec e critérios em modo isolado e somente leitura"
+  brand_color: "#F59E0B"
+  default_prompt: "Use $spec-critic para auditar criticamente a Tech Spec e os critérios de aceite em modo somente leitura."

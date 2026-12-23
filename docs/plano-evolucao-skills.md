@@ -34,7 +34,7 @@ Este plano consolida a auditoria das 8 skills oficiais do Helium ([`skills/`](..
 | **Onda 1** | P1 | Suporte a Progressive Disclosure Nível 3 (`references/`) no `templates.rs`, `helium skills export` e `helium skills validate` | `[x]` Concluída |
 | **Onda 2** | P1 | Refino das 8 skills oficiais + criação dos arquivos `references/` de alta alavancagem | `[x]` Concluída |
 | **Onda 3** | P2 | Nova skill meta `skill-author` + primeiros benchmarks `evals/evals.json` | `[~]` Parcial (`3.1` e `3.2` concluídos; falta `3.3` piloto A/B) |
-| **Onda 4** | P3 | Interoperabilidade opcional com Codex (`agents/openai.yaml`) | `[ ]` Pendente |
+| **Onda 4** | P3 | Interoperabilidade multi-harness (`agents/openai.yaml`, `--target` para Codex, Claude Code, Antigravity, OpenCode, DeepSeek Harness e `kiro-cli`, e manifestos de plugin) | `[x]` Concluída |
 
 ---
 
@@ -165,11 +165,18 @@ Fechar o ciclo empírico previsto no [ADR-007](./adr/007-builtin-agentic-skills-
 
 ---
 
-### Onda 4 (P3) — Interoperabilidade Estendida (Opcional)
+### Onda 4 (P3) — Interoperabilidade Multi-Harness (Codex, Claude Code, Antigravity, OpenCode, DeepSeek Harness e `kiro-cli`)
 
-- [ ] **4.1 Adicionar metadado `agents/openai.yaml` nas skills oficiais**
-  - `interface.display_name`, `interface.short_description` e `interface.default_prompt` em pt-BR para melhor exibição no Codex CLI/App sem consumir tokens do prompt do agente.
-  - Atualizar `helium skills export` para copiar `agents/openai.yaml` quando presente.
+- [x] **4.1 Adicionar metadado `agents/openai.yaml` nas 9 skills oficiais**
+  - `interface.display_name`, `interface.short_description`, `interface.brand_color` e `interface.default_prompt` (citando `$<skill-name>`) em pt-BR para exibição nativa no Codex CLI/App sem consumir tokens do prompt do agente.
+  - Registrado em [`crates/helium-cli/src/templates.rs`](../crates/helium-cli/src/templates.rs) e materializado automaticamente por `helium skills export` e `helium init` (validado em `all_starter_skill_templates_pass_strict_validation`).
+
+- [x] **4.2 Suporte nativo a `--target` multi-harness em `helium skills export` e `helium init`**
+  - Flag `--target <agents|codex|antigravity|claude-code|opencode|deepseek|kiro-cli|helium>` (com aliases `claude`, `deepseek-harness`, `dsh`, `kiro`), resolvendo automaticamente a pasta nativa de cada harness (`.agents/skills`, `.claude/skills`, `.opencode/skills`, `.dsh/skills`, `.kiro/skills`, `.helium/skills`) e registrando-a em `skill_paths:` no `helium init`.
+  - Coberto pelo teste E2E `e2e_skills_export_and_init_support_all_harness_targets_and_plugin_manifests`.
+
+- [x] **4.3 Manifestos de plugin multi-harness na raiz do repositório**
+  - Adicionados [`.antigravity-plugin/plugin.json`](../.antigravity-plugin/plugin.json), [`.claude-plugin/plugin.json`](../.claude-plugin/plugin.json) e [`.codex-plugin/plugin.json`](../.codex-plugin/plugin.json) apontando para o catálogo único `./skills/`.
 
 ---
 

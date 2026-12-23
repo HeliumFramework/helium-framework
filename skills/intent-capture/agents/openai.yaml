@@ -1,0 +1,5 @@
+interface:
+  display_name: "Captura de Intenção (Fase 0)"
+  short_description: "Esclarece problema, critérios de sucesso e não-objetivos antes do discovery"
+  brand_color: "#0EA5E9"
+  default_prompt: "Use $intent-capture para esclarecer o problema, critérios observáveis de sucesso e não-objetivos antes do discovery técnico."

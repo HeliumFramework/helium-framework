@@ -1,0 +1,36 @@
+{
+  "name": "helium-framework",
+  "version": "0.2.0",
+  "description": "Catálogo oficial de skills agênticas em pt-BR do Helium Framework para Spec-Driven Development, TDD sistemático, revisão independente e engenharia de contexto.",
+  "author": {
+    "name": "Helium Framework"
+  },
+  "license": "MIT OR Apache-2.0",
+  "keywords": [
+    "helium",
+    "harness-engineering",
+    "sdd",
+    "skills",
+    "tdd",
+    "code-review",
+    "pt-br"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Helium Framework",
+    "shortDescription": "SDD, TDD e revisão independente em pt-BR",
+    "longDescription": "Catálogo de 9 skills agênticas em português (pt-BR) cobrindo Captura de Intenção, Discovery, Tech Spec, Auditoria de Spec, Implementação Pragmática, Bugfix TDD, Code Review Independente, Cartografia de Contexto e Autoria de Skills.",
+    "developerName": "Helium Framework",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Interactive",
+      "Read",
+      "Write"
+    ],
+    "defaultPrompt": [
+      "Use $intent-capture para esclarecer a intenção de uma nova funcionalidade.",
+      "Use $tdd-bugfix para investigar e corrigir um bug com teste de regressão."
+    ],
+    "brandColor": "#0EA5E9"
+  }
+}

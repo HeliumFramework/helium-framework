@@ -1,6 +1,6 @@
 use crate::templates;
 use anyhow::{bail, Context, Result};
-use clap::Subcommand;
+use clap::{Subcommand, ValueEnum};
 use helium_core::{
     copy_skill_support_dirs, list_available_skills, parse_skill_file, resolve_skill,
     summarize_skill, validate_skill_document_in_dir, write_skill_file, SkillIssueSeverity,
@@ -8,6 +8,43 @@ use helium_core::{
 };
 use std::fs;
 use std::path::{Path, PathBuf};
+
+/// Target agent harness ecosystem determining the default skills materialization directory.
+#[derive(Debug, Clone, Copy, ValueEnum, PartialEq, Eq)]
+pub enum HarnessTarget {
+    /// Universal portable folder (.agents/skills) discovered by Codex, Claude Code, Antigravity, OpenCode, DeepSeek Harness, and kiro-cli 3.7.1+
+    Agents,
+    /// OpenAI Codex CLI / App (.agents/skills + agents/openai.yaml)
+    Codex,
+    /// Google Antigravity (.agents/skills)
+    Antigravity,
+    /// Anthropic Claude Code (.claude/skills)
+    #[value(name = "claude-code", alias = "claude")]
+    ClaudeCode,
+    /// OpenCode (.opencode/skills)
+    Opencode,
+    /// DeepSeek Harness / dsh (.dsh/skills)
+    #[value(name = "deepseek", aliases = ["deepseek-harness", "dsh"])]
+    Deepseek,
+    /// AWS Kiro CLI (.kiro/skills)
+    #[value(name = "kiro-cli", alias = "kiro")]
+    KiroCli,
+    /// Helium project-local override folder (.helium/skills)
+    Helium,
+}
+
+impl HarnessTarget {
+    pub fn default_skills_dir(self) -> &'static str {
+        match self {
+            Self::Agents | Self::Codex | Self::Antigravity => ".agents/skills",
+            Self::ClaudeCode => ".claude/skills",
+            Self::Opencode => ".opencode/skills",
+            Self::Deepseek => ".dsh/skills",
+            Self::KiroCli => ".kiro/skills",
+            Self::Helium => ".helium/skills",
+        }
+    }
+}
 #[derive(Debug, Subcommand)]
 pub enum SkillsAction {
     /// List declarative skills discovered on disk (.helium/skills, .agents/skills, HELIUM_SKILLS_DIR)
@@ -43,9 +80,12 @@ pub enum SkillsAction {
         /// Optional external source directory containing <name>/SKILL.md folders instead of starter templates
         #[arg(long)]
         from: Option<PathBuf>,
-        /// Destination skills directory (relative to --workdir unless absolute)
-        #[arg(long, default_value = ".agents/skills")]
-        to: PathBuf,
+        /// Target agent harness preset determining the default destination folder (overridden by --to)
+        #[arg(long, value_enum, default_value_t = HarnessTarget::Agents)]
+        target: HarnessTarget,
+        /// Explicit destination skills directory (relative to --workdir unless absolute; overrides --target)
+        #[arg(long)]
+        to: Option<PathBuf>,
         /// Overwrite existing SKILL.md files
         #[arg(long)]
         force: bool,
@@ -132,14 +172,16 @@ pub fn run_skills_action(action: SkillsAction) -> Result<()> {
             name,
             all,
             from,
+            target,
             to,
             force,
             workdir,
         } => {
-            let target_root = if to.is_absolute() {
-                to
+            let dest_path = to.unwrap_or_else(|| PathBuf::from(target.default_skills_dir()));
+            let target_root = if dest_path.is_absolute() {
+                dest_path
             } else {
-                workdir.join(to)
+                workdir.join(dest_path)
             };
 
             if let Some(source_dir) = from {

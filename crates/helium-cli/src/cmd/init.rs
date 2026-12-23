@@ -1,6 +1,7 @@
 use super::init_templates::{
     render_bugfix_tdd_workflow, render_context_analyze_workflow, render_sdlc_workflow,
 };
+use super::skills::HarnessTarget;
 use crate::context;
 use crate::templates;
 use anyhow::{bail, Context, Result};
@@ -35,9 +36,12 @@ pub struct InitArgs {
     /// Target working directory (defaults to current directory)
     #[arg(long, default_value = ".")]
     pub workdir: PathBuf,
-    /// Destination directory for declarative skills (relative to --workdir unless absolute)
-    #[arg(long = "skills-dir", default_value = ".agents/skills")]
-    pub skills_dir: PathBuf,
+    /// Target agent harness preset determining the default skills directory (overridden by --skills-dir)
+    #[arg(long, value_enum, default_value_t = HarnessTarget::Agents)]
+    pub target: HarnessTarget,
+    /// Explicit destination directory for declarative skills (relative to --workdir unless absolute; overrides --target)
+    #[arg(long = "skills-dir")]
+    pub skills_dir: Option<PathBuf>,
     /// Optional external directory containing <name>/SKILL.md folders instead of starter templates
     #[arg(long)]
     pub from: Option<PathBuf>,
@@ -63,12 +67,16 @@ pub fn run_init_command(args: InitArgs) -> Result<()> {
     let inventory = context::scan_workspace(workdir)?;
     let (inv_path, map_path) = context::write_context_index(workdir, &inventory)?;
 
-    // 2. Materialize declarative skills to disk (default: .agents/skills)
-    let skills_dir_rel = args.skills_dir.to_string_lossy().replace('\\', "/");
-    let target_skills_root = if args.skills_dir.is_absolute() {
-        args.skills_dir.clone()
+    // 2. Materialize declarative skills to disk (default: .agents/skills or --target native folder)
+    let resolved_skills_dir = args
+        .skills_dir
+        .clone()
+        .unwrap_or_else(|| PathBuf::from(args.target.default_skills_dir()));
+    let skills_dir_rel = resolved_skills_dir.to_string_lossy().replace('\\', "/");
+    let target_skills_root = if resolved_skills_dir.is_absolute() {
+        resolved_skills_dir
     } else {
-        workdir.join(&args.skills_dir)
+        workdir.join(&resolved_skills_dir)
     };
 
     let mut exported_count = 0usize;
