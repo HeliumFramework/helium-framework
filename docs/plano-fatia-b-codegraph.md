@@ -1,6 +1,6 @@
 # Plano de Implementação — Fatia B: CodeGraph AST e Análise de Impacto Estrutural
 
-**Status:** Em andamento  
+**Status:** Concluída  
 **Data:** 2026-12-22  
 **Referências relacionadas:** [ADR-008](./adr/008-rust-flat-control-flow-and-modular-style.md) | [ADR-010](./adr/010-bilingual-pt-br-human-layer-english-code.md) | [ADR-011](./adr/011-code-graph-and-structural-impact.md) | [estado-da-arte-codegraph.md](./estado-da-arte-codegraph.md)
 
@@ -19,7 +19,7 @@ Este documento acompanha a implementação incremental da **Fatia B** conforme d
 | **B0 — Documentação & ADR** | P0 | Estudo de mercado (`estado-da-arte-codegraph.md`), `ADR-011` e este plano | `[x]` Concluída |
 | **B1 — Núcleo `crates/helium-graph` + CLI** | P1 | Extratores AST (7 famílias / 9 variantes), SQLite determinístico sem drift, PageRank, `impact`, `explore` e comandos `helium graph` | `[x]` Concluída |
 | **B2 — Integração no Harness (Feedforward & Review)** | P1 | PageRank no `.helium/context/repo-map.md`, seção de *Blast Radius* no `review-bundle.md`, integração com `helium ui` e sensor JSON | `[x]` Concluída |
-| **B3 — MCP Enxuto & Receitas Externas** | P2 | Ferramentas `helium_code_explore` e `helium_code_impact` no `helium mcp serve` + receitas documentadas de `mcp_servers` para `codegraph` e `Serena` | `[ ]` Pendente |
+| **B3 — MCP Enxuto & Receitas Externas** | P2 | Ferramentas `helium_code_explore` e `helium_code_impact` no `helium mcp serve` + receitas documentadas de `mcp_servers` para `codegraph` e `Serena` | `[x]` Concluída |
 
 ---
 
@@ -82,12 +82,12 @@ Este documento acompanha a implementação incremental da **Fatia B** conforme d
 
 ### Sub-fatia B3 (P2) — MCP Enxuto & Receitas Externas
 
-- [ ] **B3.1 Ferramentas de grafo no `helium mcp serve`**
-  - Expor `helium_code_explore` (principal: código numerado pronto para `Edit`, call paths, blast radius, banner `⚠️` de frescor) e `helium_code_impact` em [`crates/helium-cli/src/mcp_server.rs`](../crates/helium-cli/src/mcp_server.rs).
+- [x] **B3.1 Ferramentas de grafo no `helium mcp serve`**
+  - Expor `helium_code_explore` (principal: código numerado pronto para `Edit`, call paths, blast radius, banner `⚠️` de frescor) e `helium_code_impact` em [`crates/helium-cli/src/mcp_server/mod.rs`](../crates/helium-cli/src/mcp_server/mod.rs) e [`graph_tools.rs`](../crates/helium-cli/src/mcp_server/graph_tools.rs).
   - Incluir instruções concisas no `initialize` do servidor MCP orientando o uso direto sem leituras redundantes.
-- [ ] **B3.2 Receitas oficiais de interoperabilidade externa (`mcp_servers`)**
-  - Documentar exemplo pronto em `docs/examples/` de workflow Helium acoplando `@colbymchenry/codegraph` (30+ linguagens / routers de frameworks) ou `Serena` (LSP semântico) via `mcp_servers`.
-- [ ] **B3.3 Atualização das skills oficiais (quando aplicável)**
-  - Referenciar brevemente `helium_code_explore` / `repo-map.md` / análise de impacto nas skills `repo-discovery`, `tech-spec-architect` e `code-reviewer` (mantendo `SKILL.md` enxutos na faixa de 55–90 linhas e `helium skills validate` com 0 warnings).
-- [ ] **B3.4 Validação final da Fatia B**
+- [x] **B3.2 Receitas oficiais de interoperabilidade externa (`mcp_servers`)**
+  - Documentar exemplo pronto em [`docs/examples/codegraph-mcp-interop-workflow.yaml`](./examples/codegraph-mcp-interop-workflow.yaml) acoplando `helium mcp serve` + receitas prontas para `@colbymchenry/codegraph` (30+ linguagens / routers de frameworks) ou `Serena` (LSP semântico) via `mcp_servers`.
+- [x] **B3.3 Atualização das skills oficiais (quando aplicável)**
+  - Referenciar brevemente `helium_code_explore` / `repo-map.md` / análise de impacto nas skills `discovery-analyst`, `tech-spec-architect` e `independent-code-reviewer` (mantendo `SKILL.md` enxutos na faixa de 50–60 linhas e `helium skills validate` com 0 warnings).
+- [x] **B3.4 Validação final da Fatia B**
   - `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `helium skills validate skills/`.

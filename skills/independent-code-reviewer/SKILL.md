@@ -29,6 +29,7 @@ Defina `status: "fail"` sempre que qualquer critério de aceite for `FAIL` ou ex
    - Identifique requisitos **ausentes**, **implementados de forma equivocada** ou **escopo extra não aprovado**.
    - **A spec é um documento de visão:** o silêncio da spec sobre uma entrada inválida ou caso de borda razoável **não** é permissão para o programa quebrar; julgue pelo impacto real no usuário.
 2. **Passada 2 — Qualidade, Testes, Arquitetura e Segurança:**
+   - **Impacto estrutural (*Blast Radius*):** confira a seção de *Análise de Impacto Estrutural* (ou `helium_code_impact`) para garantir que callers de alto *fan-in* e suítes de teste relacionadas não sofreram regressão silenciosa.
    - **Integridade dos testes:** confirme que testes exercitam comportamento real (sem mockar a própria lógica sob teste ou enfraquecer asserções).
    - **Arquitetura e multiplataforma:** verifique separação de responsabilidades, invariantes em `AGENTS.md`/ADRs, ausência de caminhos/shells hardcoded de SO e limpeza de órfãos.
    - **Superfície de segurança:** se o diff tocar autenticação/autorização, rede/HTTP, manipulação de caminhos/arquivos, execução de comandos, segredos ou parsing de entrada externa, consulte [checklist-seguranca.md](references/checklist-seguranca.md).

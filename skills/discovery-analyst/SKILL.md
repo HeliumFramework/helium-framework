@@ -39,10 +39,11 @@ Use `{"questions": []}` quando não houver ambiguidades técnicas bloqueantes.
 
 ## Procedimento
 
-1. Leia primeiro o `intent.md` aprovado (ou `feature_brief`), decisões anteriores (`reviews/intent-capture/decision.json`), `repo-snapshot`, `AGENTS.md`, ADRs relevantes e guias em `.helium/context/`.
-2. Verifique cada caminho de arquivo, símbolo, comando ou teste diretamente no repositório antes de citá-lo; nunca chute caminhos de memória.
-3. Identifique suítes de testes, linters e arquivos críticos candidatos a `immutable_paths` que protegem a área afetada.
-4. Se houver feedback humano de revisão anterior, resolva cada ponto explicitamente em `discovery.md`.
+1. Leia primeiro o `intent.md` aprovado (ou `feature_brief`), decisões anteriores (`reviews/intent-capture/decision.json`), `repo-snapshot`, `AGENTS.md`, ADRs relevantes e guias em `.helium/context/` (incluindo o Mapa Estrutural PageRank em `.helium/context/repo-map.md`).
+2. Quando o MCP do Helium estiver disponível, prefira `helium_code_explore` e `helium_code_impact` antes de loops cegos de leitura/grep para mapear símbolos, caminhos de chamada e *blast radius*.
+3. Verifique cada caminho de arquivo, símbolo, comando ou teste diretamente no repositório antes de citá-lo; nunca chute caminhos de memória.
+4. Identifique suítes de testes, linters e arquivos críticos candidatos a `immutable_paths` que protegem a área afetada.
+5. Se houver feedback humano de revisão anterior, resolva cada ponto explicitamente em `discovery.md`.
 
 ## Pontos de Atenção
 

@@ -268,3 +268,97 @@ stages:
     assert!(bundle.contains("compute_tax"));
     assert!(bundle.contains("src/checkout.rs"));
 }
+
+#[test]
+fn mcp_server_exposes_code_explore_and_code_impact_with_instructions() {
+    use std::io::{BufRead, BufReader, Write};
+    use std::process::Stdio;
+
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join("src")).unwrap();
+
+    fs::write(
+        root.join("src/math.py"),
+        "def compute_fee(value):\n    return value * 0.05\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/billing.py"),
+        "from math import compute_fee\ndef charge_customer(value):\n    return value + compute_fee(value)\ndef test_charge():\n    assert charge_customer(100) == 105\n",
+    )
+    .unwrap();
+
+    let mut child = Command::new(helium_bin())
+        .args(["mcp", "serve", "--workdir"])
+        .arg(root)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    let mut stdin = child.stdin.take().unwrap();
+    let mut reader = BufReader::new(child.stdout.take().unwrap());
+
+    let mut send = |msg: &str| -> Value {
+        writeln!(stdin, "{msg}").unwrap();
+        stdin.flush().unwrap();
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        serde_json::from_str(&line).unwrap()
+    };
+
+    // 1. initialize returns server instructions referencing helium_code_explore
+    let init_resp = send(
+        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"test","version":"1.0"}}}"#,
+    );
+    let instructions = init_resp["result"]["instructions"].as_str().unwrap_or("");
+    assert!(instructions.contains("helium_code_explore"));
+    assert!(instructions.contains("helium_code_impact"));
+
+    // 2. tools/list exposes both graph tools
+    let list_resp = send(r#"{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}"#);
+    let tool_names: Vec<&str> = list_resp["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|t| t["name"].as_str())
+        .collect();
+    assert!(tool_names.contains(&"helium_code_explore"));
+    assert!(tool_names.contains(&"helium_code_impact"));
+
+    // 3. helium_code_explore auto-indexes and returns verbatim numbered source
+    let explore_resp = send(
+        r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"helium_code_explore","arguments":{"query":"compute_fee","budget_tokens":4000}}}"#,
+    );
+    assert_eq!(explore_resp["result"]["isError"], false);
+    let explore_text = explore_resp["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap();
+    assert!(explore_text.contains("1\tdef compute_fee(value):"));
+    assert!(explore_text.contains("src/billing.py"));
+
+    // 4. helium_code_impact returns structured dependents and affected tests
+    let impact_resp = send(
+        r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"helium_code_impact","arguments":{"symbols":["compute_fee"],"depth":3}}}"#,
+    );
+    assert_eq!(impact_resp["result"]["isError"], false);
+    let impact_text = impact_resp["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap();
+    let impact_json: Value = serde_json::from_str(impact_text).unwrap();
+    assert!(impact_json["dependents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|d| d["name"] == "charge_customer"));
+    assert!(impact_json["affected_tests"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|t| t == "src/billing.py"));
+
+    drop(stdin);
+    let _ = child.wait();
+}

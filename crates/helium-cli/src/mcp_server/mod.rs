@@ -1,4 +1,7 @@
+mod graph_tools;
+
 use anyhow::Result;
+use graph_tools::{dispatch_graph_tool, graph_tool_definitions, MCP_SERVER_INSTRUCTIONS};
 use helium_core::{
     parse_workflow_file, validate_workflow, validate_workflow_skills_on_disk, HumanDecisionKind,
 };
@@ -68,7 +71,8 @@ pub fn handle_jsonrpc_message(req: &Value, default_workdir: &Path) -> Option<Val
                 "serverInfo": {
                     "name": "helium",
                     "version": env!("CARGO_PKG_VERSION")
-                }
+                },
+                "instructions": MCP_SERVER_INSTRUCTIONS
             }
         }),
         "ping" => json!({
@@ -121,8 +125,8 @@ pub fn handle_jsonrpc_message(req: &Value, default_workdir: &Path) -> Option<Val
 }
 
 fn tool_definitions() -> Value {
-    json!([
-        {
+    let mut tools = vec![
+        json!({
             "name": "helium_validate",
             "description": "Validate a Helium workflow YAML/JSON file against v1 schema and semantic rules.",
             "inputSchema": {
@@ -133,8 +137,8 @@ fn tool_definitions() -> Value {
                     "workdir": { "type": "string", "description": "Optional base directory for relative paths." }
                 }
             }
-        },
-        {
+        }),
+        json!({
             "name": "helium_list_runs",
             "description": "List all workflow runs stored in <workdir>/.helium/runs.",
             "inputSchema": {
@@ -143,8 +147,8 @@ fn tool_definitions() -> Value {
                     "workdir": { "type": "string", "description": "Optional workspace directory." }
                 }
             }
-        },
-        {
+        }),
+        json!({
             "name": "helium_get_status",
             "description": "Return the current RunState checkpoint (state.json) for a run.",
             "inputSchema": {
@@ -155,8 +159,8 @@ fn tool_definitions() -> Value {
                     "workdir": { "type": "string" }
                 }
             }
-        },
-        {
+        }),
+        json!({
             "name": "helium_get_review_bundle",
             "description": "Read the pending human review-bundle.md for a run waiting at a human gate.",
             "inputSchema": {
@@ -167,8 +171,8 @@ fn tool_definitions() -> Value {
                     "workdir": { "type": "string" }
                 }
             }
-        },
-        {
+        }),
+        json!({
             "name": "helium_review_decision",
             "description": "Record a human gate decision (approve, reject, or abort) for a waiting run.",
             "inputSchema": {
@@ -181,8 +185,8 @@ fn tool_definitions() -> Value {
                     "workdir": { "type": "string" }
                 }
             }
-        },
-        {
+        }),
+        json!({
             "name": "helium_inspect_events",
             "description": "Return the append-only event timeline (events.jsonl) for a run.",
             "inputSchema": {
@@ -193,8 +197,8 @@ fn tool_definitions() -> Value {
                     "workdir": { "type": "string" }
                 }
             }
-        },
-        {
+        }),
+        json!({
             "name": "helium_check_exists",
             "description": "Deterministically verify that one or more file paths exist and emit structured Helium sensor JSON.",
             "inputSchema": {
@@ -208,8 +212,10 @@ fn tool_definitions() -> Value {
                     "workdir": { "type": "string" }
                 }
             }
-        }
-    ])
+        }),
+    ];
+    tools.extend(graph_tool_definitions());
+    Value::Array(tools)
 }
 
 fn resolve_workdir(args: &Value, default_workdir: &Path) -> PathBuf {
@@ -221,55 +227,12 @@ fn resolve_workdir(args: &Value, default_workdir: &Path) -> PathBuf {
 
 fn dispatch_tool(name: &str, args: &Value, default_workdir: &Path) -> (String, bool) {
     let workdir = resolve_workdir(args, default_workdir);
+    if let Some(res) = dispatch_graph_tool(name, args, &workdir) {
+        return res;
+    }
 
     match name {
-        "helium_validate" => {
-            let Some(raw_wf) = args.get("workflow").and_then(|v| v.as_str()) else {
-                return ("missing required argument 'workflow'".to_string(), true);
-            };
-            let wf_path = {
-                let p = Path::new(raw_wf);
-                if p.is_absolute() {
-                    p.to_path_buf()
-                } else {
-                    workdir.join(p)
-                }
-            };
-            match parse_workflow_file(&wf_path) {
-                Ok(wf) => {
-                    let mut errs = match validate_workflow(&wf) {
-                        Ok(()) => Vec::new(),
-                        Err(e) => e,
-                    };
-                    errs.extend(validate_workflow_skills_on_disk(&wf, &workdir));
-                    if errs.is_empty() {
-                        (
-                            serde_json::to_string(&json!({
-                                "status": "pass",
-                                "summary": format!("Workflow '{}' ({} stage(s)) is valid", wf.metadata.name, wf.stages.len()),
-                                "workflow": wf.metadata.name,
-                                "stages": wf.stages.len(),
-                                "findings": []
-                            }))
-                            .unwrap_or_default(),
-                            false,
-                        )
-                    } else {
-                        let findings: Vec<String> = errs.iter().map(ToString::to_string).collect();
-                        (
-                            serde_json::to_string(&json!({
-                                "status": "fail",
-                                "summary": format!("{} validation error(s)", findings.len()),
-                                "findings": findings
-                            }))
-                            .unwrap_or_default(),
-                            true,
-                        )
-                    }
-                }
-                Err(err) => (format!("failed to parse workflow: {err}"), true),
-            }
-        }
+        "helium_validate" => handle_validate(args, &workdir),
         "helium_list_runs" => match RunStore::list_runs(&workdir) {
             Ok(runs) => (
                 serde_json::to_string_pretty(&runs).unwrap_or_else(|_| "[]".to_string()),
@@ -277,128 +240,183 @@ fn dispatch_tool(name: &str, args: &Value, default_workdir: &Path) -> (String, b
             ),
             Err(err) => (format!("failed to list runs: {err}"), true),
         },
-        "helium_get_status" => {
-            let Some(run_id) = args.get("run_id").and_then(|v| v.as_str()) else {
-                return ("missing required argument 'run_id'".to_string(), true);
-            };
-            match RunStore::open(&workdir, run_id).and_then(|s| s.load_state()) {
-                Ok(state) => (
-                    serde_json::to_string_pretty(&state).unwrap_or_default(),
-                    false,
-                ),
-                Err(err) => (format!("failed to load run status: {err}"), true),
-            }
-        }
-        "helium_get_review_bundle" => {
-            let Some(run_id) = args.get("run_id").and_then(|v| v.as_str()) else {
-                return ("missing required argument 'run_id'".to_string(), true);
-            };
-            let state = match RunStore::open(&workdir, run_id).and_then(|s| s.load_state()) {
-                Ok(st) => st,
-                Err(err) => return (format!("failed to open run '{run_id}': {err}"), true),
-            };
-            let Some(gate) = state.pending_human_gate else {
-                return (
-                    format!(
-                        "run '{run_id}' has no pending human gate (status: {:?})",
-                        state.status
-                    ),
-                    true,
-                );
-            };
-            let bundle_path = workdir.join(&gate.review_bundle_path);
-            match fs::read_to_string(&bundle_path) {
-                Ok(md) => (md, false),
-                Err(err) => (
-                    format!(
-                        "failed to read review bundle {}: {err}",
-                        bundle_path.display()
-                    ),
-                    true,
-                ),
-            }
-        }
-        "helium_review_decision" => {
-            let Some(run_id) = args.get("run_id").and_then(|v| v.as_str()) else {
-                return ("missing required argument 'run_id'".to_string(), true);
-            };
-            let Some(dec_str) = args.get("decision").and_then(|v| v.as_str()) else {
-                return ("missing required argument 'decision'".to_string(), true);
-            };
-            let decision = match dec_str {
-                "approve" => HumanDecisionKind::Approve,
-                "reject" => HumanDecisionKind::Reject,
-                "abort" => HumanDecisionKind::Abort,
-                other => {
-                    return (
-                        format!("invalid decision '{other}': expected approve, reject, or abort"),
-                        true,
-                    );
-                }
-            };
-            let comment = args
-                .get("comment")
-                .and_then(|v| v.as_str())
-                .map(ToString::to_string);
-            let engine = Engine::default();
-            match engine.record_human_decision(&workdir, run_id, decision, comment) {
-                Ok(state) => (
-                    serde_json::to_string_pretty(&state).unwrap_or_default(),
-                    false,
-                ),
-                Err(err) => (format!("failed to record decision: {err}"), true),
-            }
-        }
-        "helium_inspect_events" => {
-            let Some(run_id) = args.get("run_id").and_then(|v| v.as_str()) else {
-                return ("missing required argument 'run_id'".to_string(), true);
-            };
-            match RunStore::open(&workdir, run_id).and_then(|s| s.read_events()) {
-                Ok(events) => (
-                    serde_json::to_string_pretty(&events).unwrap_or_else(|_| "[]".to_string()),
-                    false,
-                ),
-                Err(err) => (format!("failed to read events: {err}"), true),
-            }
-        }
-        "helium_check_exists" => {
-            let Some(paths_arr) = args.get("paths").and_then(|v| v.as_array()) else {
-                return ("missing required array argument 'paths'".to_string(), true);
-            };
-            let mut missing = Vec::new();
-            for item in paths_arr {
-                let Some(raw) = item.as_str() else {
-                    continue;
-                };
-                let p = Path::new(raw);
-                let resolved = if p.is_absolute() {
-                    p.to_path_buf()
-                } else if let Ok(run_dir) = std::env::var("HELIUM_RUN_DIR") {
-                    let cand = PathBuf::from(run_dir).join(p);
-                    if cand.exists() {
-                        cand
-                    } else {
-                        workdir.join(p)
-                    }
-                } else {
-                    workdir.join(p)
-                };
-                if !resolved.exists() {
-                    missing.push(format!("missing file: {raw}"));
-                }
-            }
-            let passed = missing.is_empty();
-            let report = json!({
-                "status": if passed { "pass" } else { "fail" },
-                "summary": if passed {
-                    format!("All {} declared file(s) exist", paths_arr.len())
-                } else {
-                    format!("{} missing file(s)", missing.len())
-                },
-                "findings": missing
-            });
-            (serde_json::to_string(&report).unwrap_or_default(), !passed)
-        }
+        "helium_get_status" => handle_get_status(args, &workdir),
+        "helium_get_review_bundle" => handle_get_review_bundle(args, &workdir),
+        "helium_review_decision" => handle_review_decision(args, &workdir),
+        "helium_inspect_events" => handle_inspect_events(args, &workdir),
+        "helium_check_exists" => handle_check_exists(args, &workdir),
         other => (format!("unknown tool '{other}'"), true),
     }
+}
+
+fn handle_validate(args: &Value, workdir: &Path) -> (String, bool) {
+    let Some(raw_wf) = args.get("workflow").and_then(|v| v.as_str()) else {
+        return ("missing required argument 'workflow'".to_string(), true);
+    };
+    let p = Path::new(raw_wf);
+    let wf_path = if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        workdir.join(p)
+    };
+    let wf = match parse_workflow_file(&wf_path) {
+        Ok(wf) => wf,
+        Err(err) => return (format!("failed to parse workflow: {err}"), true),
+    };
+    let mut errs = match validate_workflow(&wf) {
+        Ok(()) => Vec::new(),
+        Err(e) => e,
+    };
+    errs.extend(validate_workflow_skills_on_disk(&wf, workdir));
+    if errs.is_empty() {
+        (
+            serde_json::to_string(&json!({
+                "status": "pass",
+                "summary": format!("Workflow '{}' ({} stage(s)) is valid", wf.metadata.name, wf.stages.len()),
+                "workflow": wf.metadata.name,
+                "stages": wf.stages.len(),
+                "findings": []
+            }))
+            .unwrap_or_default(),
+            false,
+        )
+    } else {
+        let findings: Vec<String> = errs.iter().map(ToString::to_string).collect();
+        (
+            serde_json::to_string(&json!({
+                "status": "fail",
+                "summary": format!("{} validation error(s)", findings.len()),
+                "findings": findings
+            }))
+            .unwrap_or_default(),
+            true,
+        )
+    }
+}
+
+fn handle_get_status(args: &Value, workdir: &Path) -> (String, bool) {
+    let Some(run_id) = args.get("run_id").and_then(|v| v.as_str()) else {
+        return ("missing required argument 'run_id'".to_string(), true);
+    };
+    match RunStore::open(workdir, run_id).and_then(|s| s.load_state()) {
+        Ok(state) => (
+            serde_json::to_string_pretty(&state).unwrap_or_default(),
+            false,
+        ),
+        Err(err) => (format!("failed to load run status: {err}"), true),
+    }
+}
+
+fn handle_get_review_bundle(args: &Value, workdir: &Path) -> (String, bool) {
+    let Some(run_id) = args.get("run_id").and_then(|v| v.as_str()) else {
+        return ("missing required argument 'run_id'".to_string(), true);
+    };
+    let state = match RunStore::open(workdir, run_id).and_then(|s| s.load_state()) {
+        Ok(st) => st,
+        Err(err) => return (format!("failed to open run '{run_id}': {err}"), true),
+    };
+    let Some(gate) = state.pending_human_gate else {
+        return (
+            format!(
+                "run '{run_id}' has no pending human gate (status: {:?})",
+                state.status
+            ),
+            true,
+        );
+    };
+    let bundle_path = workdir.join(&gate.review_bundle_path);
+    match fs::read_to_string(&bundle_path) {
+        Ok(md) => (md, false),
+        Err(err) => (
+            format!(
+                "failed to read review bundle {}: {err}",
+                bundle_path.display()
+            ),
+            true,
+        ),
+    }
+}
+
+fn handle_review_decision(args: &Value, workdir: &Path) -> (String, bool) {
+    let Some(run_id) = args.get("run_id").and_then(|v| v.as_str()) else {
+        return ("missing required argument 'run_id'".to_string(), true);
+    };
+    let Some(dec_str) = args.get("decision").and_then(|v| v.as_str()) else {
+        return ("missing required argument 'decision'".to_string(), true);
+    };
+    let decision = match dec_str {
+        "approve" => HumanDecisionKind::Approve,
+        "reject" => HumanDecisionKind::Reject,
+        "abort" => HumanDecisionKind::Abort,
+        other => {
+            return (
+                format!("invalid decision '{other}': expected approve, reject, or abort"),
+                true,
+            );
+        }
+    };
+    let comment = args
+        .get("comment")
+        .and_then(|v| v.as_str())
+        .map(ToString::to_string);
+    let engine = Engine::default();
+    match engine.record_human_decision(workdir, run_id, decision, comment) {
+        Ok(state) => (
+            serde_json::to_string_pretty(&state).unwrap_or_default(),
+            false,
+        ),
+        Err(err) => (format!("failed to record decision: {err}"), true),
+    }
+}
+
+fn handle_inspect_events(args: &Value, workdir: &Path) -> (String, bool) {
+    let Some(run_id) = args.get("run_id").and_then(|v| v.as_str()) else {
+        return ("missing required argument 'run_id'".to_string(), true);
+    };
+    match RunStore::open(workdir, run_id).and_then(|s| s.read_events()) {
+        Ok(events) => (
+            serde_json::to_string_pretty(&events).unwrap_or_else(|_| "[]".to_string()),
+            false,
+        ),
+        Err(err) => (format!("failed to read events: {err}"), true),
+    }
+}
+
+fn handle_check_exists(args: &Value, workdir: &Path) -> (String, bool) {
+    let Some(paths_arr) = args.get("paths").and_then(|v| v.as_array()) else {
+        return ("missing required array argument 'paths'".to_string(), true);
+    };
+    let mut missing = Vec::new();
+    for item in paths_arr {
+        let Some(raw) = item.as_str() else {
+            continue;
+        };
+        let p = Path::new(raw);
+        let resolved = if p.is_absolute() {
+            p.to_path_buf()
+        } else if let Ok(run_dir) = std::env::var("HELIUM_RUN_DIR") {
+            let cand = PathBuf::from(run_dir).join(p);
+            if cand.exists() {
+                cand
+            } else {
+                workdir.join(p)
+            }
+        } else {
+            workdir.join(p)
+        };
+        if !resolved.exists() {
+            missing.push(format!("missing file: {raw}"));
+        }
+    }
+    let passed = missing.is_empty();
+    let report = json!({
+        "status": if passed { "pass" } else { "fail" },
+        "summary": if passed {
+            format!("All {} declared file(s) exist", paths_arr.len())
+        } else {
+            format!("{} missing file(s)", missing.len())
+        },
+        "findings": missing
+    });
+    (serde_json::to_string(&report).unwrap_or_default(), !passed)
 }

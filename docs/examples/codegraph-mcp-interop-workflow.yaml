@@ -1,0 +1,84 @@
+apiVersion: helium.dev/v1alpha1
+kind: Workflow
+metadata:
+  name: codegraph-mcp-interop-demo
+  description: >
+    Receita oficial da Fatia B (ADR-011): uso do CodeGraph AST nativo do Helium
+    (helium mcp serve + sensor estrutural helium graph impact) e exemplos prontos
+    para acoplar servidores externos (@colbymchenry/codegraph e Serena LSP) via mcp_servers.
+
+inputs:
+  focus_symbol:
+    type: string
+    default: validate_workflow
+    description: Símbolo-alvo para exploração estrutural e análise de blast radius
+  diff_rev:
+    type: string
+    default: HEAD
+    description: Revisão Git de referência para o sensor de impacto estrutural
+
+defaults:
+  context_policy:
+    reset_between_stages: true
+
+mcp_servers:
+  # 1. Núcleo nativo offline do Helium (Rust, TS/TSX, JS/JSX, Python, Go, Java, C#)
+  helium_graph:
+    transport: stdio
+    command: helium
+    args: ["mcp", "serve", "--workdir", "."]
+    timeout: 1m
+
+  # 2. Receita opcional — @colbymchenry/codegraph (30+ linguagens e routers de frameworks web)
+  # Requer Node.js + índice inicial (`npx @colbymchenry/codegraph init`)
+  # external_codegraph:
+  #   transport: stdio
+  #   command: npx
+  #   args: ["-y", "@colbymchenry/codegraph", "serve", "--mcp"]
+  #   timeout: 2m
+
+  # 3. Receita opcional — Serena LSP (resolução semântica completa por compilador/LSP)
+  # Requer uv/uvx + Language Server da stack instalada (rust-analyzer, tsserver, pyright, gopls, jdtls, omnisharp)
+  # serena_lsp:
+  #   transport: stdio
+  #   command: uvx
+  #   args: ["--from", "git+https://github.com/oraios/serena", "serena", "start-mcp-server", "--context", "ide-assistant", "--project", "."]
+  #   timeout: 3m
+
+stages:
+  - id: structural-discovery
+    name: Descoberta Estrutural via AST CodeGraph
+    steps:
+      - id: sync-codegraph
+        kind: command
+        argv: ["helium", "graph", "index", "--workdir", "."]
+      - id: explore-symbol-via-mcp
+        kind: mcp
+        server: helium_graph
+        tool: helium_code_explore
+        arguments:
+          query: "{{ inputs.focus_symbol }}"
+          budget_tokens: 4000
+      - id: impact-symbol-via-mcp
+        kind: mcp
+        server: helium_graph
+        tool: helium_code_impact
+        arguments:
+          symbols:
+            - "{{ inputs.focus_symbol }}"
+          depth: 3
+    sensors:
+      - id: structural-risk-sensor
+        kind: command
+        argv:
+          - "helium"
+          - "graph"
+          - "impact"
+          - "--sync"
+          - "--symbol"
+          - "{{ inputs.focus_symbol }}"
+          - "--sensor-output"
+    human_gate:
+      enabled: true
+      summary: "Revisar o mapa estrutural e o raio de impacto (Blast Radius) antes de planejar ou alterar código."
+      on_reject: rerun_stage

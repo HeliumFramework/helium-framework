@@ -37,10 +37,11 @@ Escreva todo o texto gerado em **português do Brasil (pt-BR)**, salvo instruç�
 
 ## Procedimento
 
-1. Leia o `discovery.md` aprovado, eventuais decisões de portões humanos, `intent.md` e invariantes do projeto (`AGENTS.md`, ADRs). Conflitos com invariantes do projeto não podem ser contornados silenciosamente.
-2. Se existirem apontamentos anteriores do `spec-critic` ou comentários de rejeição humana, consulte o rascunho atual e enderece explicitamente cada item antes de finalizar.
-3. Escolha o design mais simples que satisfaça todos os requisitos aprovados seguindo as convenções existentes; evite abstrações especulativas.
-4. Execute uma **Auto-Revisão (*Self-Review*)** obrigatória antes de encerrar o turno:
+1. Leia o `discovery.md` aprovado, eventuais decisões de portões humanos, `intent.md`, `.helium/context/repo-map.md` e invariantes do projeto (`AGENTS.md`, ADRs). Conflitos com invariantes do projeto não podem ser contornados silenciosamente.
+2. Quando o MCP ou CLI do CodeGraph estiver disponível (`helium_code_impact` / `helium graph impact`), confira o *blast radius* dos símbolos tocados para dimensionar corretamente tarefas, testes de regressão e risco de quebra.
+3. Se existirem apontamentos anteriores do `spec-critic` ou comentários de rejeição humana, consulte o rascunho atual e enderece explicitamente cada item antes de finalizar.
+4. Escolha o design mais simples que satisfaça todos os requisitos aprovados seguindo as convenções existentes; evite abstrações especulativas.
+5. Execute uma **Auto-Revisão (*Self-Review*)** obrigatória antes de encerrar o turno:
    - **Cobertura 1:1:** todo requisito aprovado de `intent.md`/`discovery.md` aparece em uma tarefa e em `acceptance-criteria.json`?
    - **Zero placeholders:** há algum `TBD`, `TODO`, "tratar erros adequadamente" ou critério subjetivo ("rápido", "robusto")?
    - **Consistência de nomes:** tipos, arquivos, rotas e assinaturas têm exatamente o mesmo nome entre todas as seções?
