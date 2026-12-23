@@ -1,5 +1,7 @@
 # Helium Framework — Arquitetura (v0.1 / Proposta para Avaliação Humana)
 
+O [SDLC interativo e a execução pelo Console](./adr/014-sdlc-interativo-e-console.md) compartilham decisões e checkpoints em `helium-store` e verificações portáveis em `helium-tools`. O Console inicia workflows com `helium-exec`. A skill `helium-sdlc` trabalha na CLI atual por meio de `helium session`.
+
 **Status:** Proposta inicial para revisão humana  
 **Data:** 2026-12-20  
 **Referências de mercado:** [estado-da-arte-harness-engineering.md](./estado-da-arte-harness-engineering.md) | [ADR-001](./adr/001-core-architecture-decisions.md) | [ADR-002](./adr/002-sensor-integrity-and-optional-test-first.md) | [ADR-003](./adr/003-agent-adapter-protocol-and-loop-feedback.md) | [ADR-004](./adr/004-codex-cli-adapter-and-sdlc-pilot.md) | [ADR-005](./adr/005-cross-platform-shell-agnostic-execution.md) | [ADR-006](./adr/006-phase4-container-sandbox-mcp-ui-and-sdks.md)
@@ -77,7 +79,9 @@ flowchart TD
 
 ## 4. Ciclo de Vida de uma Execução e Portões Humanos
 
-Cada execução recebe um `run_id` único e transita por estados explícitos e recuperáveis:
+O `run_id` das novas execuções é um slug da primeira entrada pública disponível entre `feature_brief`, `bug_report` e `title`, com o nome do workflow como alternativa. O Helium normaliza acentos, limita o assunto a 48 caracteres e reserva a pasta em disco de forma exclusiva. Repetições recebem os sufixos `-2`, `-3` e assim por diante. Sessões interativas mantêm o prefixo `session-`. IDs antigos permanecem válidos.
+
+Cada execução transita por estados explícitos e recuperáveis.
 
 ```mermaid
 stateDiagram-v2
@@ -150,7 +154,7 @@ O motor não acopla seu núcleo a um único SDK de LLM. Ele define uma trait int
 ```text
 .helium/
   runs/
-    20261220-154500-feat-login/
+    adicionar-login-social/
       workflow.snapshot.yaml    # Cópia exata da spec usada na execução (reprodutibilidade)
       events.jsonl              # Log imutável append-only de cada evento do runtime
       state.json                # Estado atual, estágio/etapa ativa e status de checkpoint
