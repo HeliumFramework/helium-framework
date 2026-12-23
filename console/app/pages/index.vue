@@ -20,6 +20,10 @@ const artifactCache = ref<Record<string, string>>({})
 const loadingArtifact = ref(false)
 const verboseMode = ref(false)
 const isLiveRunning = ref(false)
+const autoRefresh = ref(true)
+
+let autoRefreshHandle: ReturnType<typeof setInterval> | null = null
+let autoSyncInFlight = false
 
 const reviewCount = computed(() => runs.value.filter((r) => r.status === 'waiting_human').length)
 const doneCount = computed(() =>
@@ -154,10 +158,123 @@ function toggleSearchVoice() {
   })
 }
 
+async function refreshActiveRunSilently(runId: string) {
+  try {
+    const prev = activeRun.value
+    const detail = await fetchRunDetail(runId)
+    if (activeRunId.value !== runId) return
+
+    const prevStage = prev?.state.current_stage_id || null
+    const nextStage = detail.state.current_stage_id || null
+    const prevAttempt = prev?.state.pending_human_gate?.attempt || prev?.state.stage_attempts?.[prevStage || ''] || 0
+    const nextAttempt = detail.state.pending_human_gate?.attempt || detail.state.stage_attempts?.[nextStage || ''] || 0
+    const prevUpdated = prev?.state.updated_at || ''
+    const nextUpdated = detail.state.updated_at || ''
+    const prevStatus = prev?.state.status || ''
+    const nextStatus = detail.state.status || ''
+    const prevEventsLen = prev?.events?.length || 0
+    const nextEventsLen = detail.events?.length || 0
+    const prevArtifactsLen = prev?.artifacts?.length || 0
+    const nextArtifactsLen = detail.artifacts?.length || 0
+
+    const stageOrAttemptChanged = prevStage !== nextStage || prevAttempt !== nextAttempt
+    const contentChanged =
+      stageOrAttemptChanged ||
+      prevStatus !== nextStatus ||
+      prevUpdated !== nextUpdated ||
+      prevEventsLen !== nextEventsLen ||
+      prevArtifactsLen !== nextArtifactsLen ||
+      Boolean(prev?.active) !== Boolean(detail.active)
+
+    if (!contentChanged) return
+
+    activeRun.value = detail
+    artifactCache.value = {}
+
+    const stageTabs = computePrimaryStageArtifacts(detail)
+    const tabStillExists =
+      activeTab.value === '__files__' ||
+      activeTab.value === '__timeline__' ||
+      activeTab.value === '__review_bundle__' ||
+      detail.artifacts.includes(activeTab.value)
+
+    if (stageOrAttemptChanged || !tabStillExists) {
+      activeTab.value =
+        stageTabs.find((p) => p.toLowerCase().endsWith('.md')) ||
+        stageTabs.find((p) => p.toLowerCase().endsWith('.patch') || p.toLowerCase().endsWith('.diff')) ||
+        stageTabs[0] ||
+        (detail.review_bundle ? '__review_bundle__' : '__timeline__')
+    }
+
+    await ensureTabLoaded(activeTab.value)
+  } catch {
+    // Ignore transient background refresh errors
+  }
+}
+
+async function silentSync() {
+  if (!autoRefresh.value || autoSyncInFlight) return
+  if (import.meta.client && document.hidden) return
+  autoSyncInFlight = true
+  try {
+    const freshRuns = await fetchRuns()
+    runs.value = freshRuns
+
+    if (!activeRunId.value && freshRuns.length) {
+      const preferred = freshRuns.find((r) => r.status === 'waiting_human') || freshRuns[0]
+      if (preferred) await selectRun(preferred.run_id)
+      return
+    }
+
+    if (activeRunId.value) {
+      const summary = freshRuns.find((r) => r.run_id === activeRunId.value)
+      if (!summary) return
+
+      const cur = activeRun.value?.state
+      const needsDetailRefresh =
+        !cur ||
+        cur.status !== summary.status ||
+        cur.current_stage_id !== summary.current_stage_id ||
+        cur.updated_at !== summary.updated_at ||
+        summary.status === 'running' ||
+        summary.status === 'pending' ||
+        Boolean(activeRun.value?.active)
+
+      if (needsDetailRefresh) {
+        await refreshActiveRunSilently(activeRunId.value)
+      }
+    }
+  } catch {
+    // Ignore transient network failures during background sync
+  } finally {
+    autoSyncInFlight = false
+  }
+}
+
+function toggleAutoRefresh() {
+  autoRefresh.value = !autoRefresh.value
+  if (import.meta.client) {
+    try {
+      localStorage.setItem('helium-console-auto-refresh', autoRefresh.value ? '1' : '0')
+    } catch {
+      // ignore storage errors
+    }
+  }
+  if (autoRefresh.value) {
+    silentSync()
+  }
+}
+
 async function handleDecisionSubmitted() {
   if (!activeRunId.value) return
   await loadRuns(false)
   await selectRun(activeRunId.value, true)
+  workspaceSwitcherRef.value?.refresh()
+}
+
+async function handleLiveStageSync() {
+  if (!activeRunId.value) return
+  await silentSync()
 }
 
 function fileIcon(relPath: string): string {
@@ -179,15 +296,39 @@ function toggleVerbose() {
   }
 }
 
+function handleVisibilityOrFocus() {
+  if (import.meta.client && !document.hidden && autoRefresh.value) {
+    silentSync()
+  }
+}
+
 onMounted(() => {
   if (import.meta.client) {
     try {
       verboseMode.value = localStorage.getItem('helium-console-verbose') === '1'
+      const savedAuto = localStorage.getItem('helium-console-auto-refresh')
+      if (savedAuto === '0') autoRefresh.value = false
     } catch {
       // ignore storage errors
     }
+    autoRefreshHandle = setInterval(() => {
+      silentSync()
+    }, 2500)
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus)
+    window.addEventListener('focus', handleVisibilityOrFocus)
   }
   loadRuns(false)
+})
+
+onUnmounted(() => {
+  if (autoRefreshHandle) {
+    clearInterval(autoRefreshHandle)
+    autoRefreshHandle = null
+  }
+  if (import.meta.client) {
+    document.removeEventListener('visibilitychange', handleVisibilityOrFocus)
+    window.removeEventListener('focus', handleVisibilityOrFocus)
+  }
 })
 </script>
 
@@ -220,6 +361,16 @@ onMounted(() => {
           </div>
 
           <div v-if="!collapsed" class="flex items-center gap-1 shrink-0">
+            <UTooltip :text="autoRefresh ? 'Atualização automática ativa (clique para pausar)' : 'Atualização automática pausada (clique para ativar)'">
+              <UButton
+                size="xs"
+                :color="autoRefresh ? 'success' : 'neutral'"
+                :variant="autoRefresh ? 'soft' : 'ghost'"
+                icon="i-lucide-radio"
+                :aria-label="autoRefresh ? 'Pausar atualização automática' : 'Ativar atualização automática'"
+                @click="toggleAutoRefresh"
+              />
+            </UTooltip>
             <UColorModeButton size="xs" />
             <UButton
               size="xs"
@@ -521,6 +672,7 @@ onMounted(() => {
           :telemetry="telemetry"
           :verbose="verboseMode"
           @submitted="handleDecisionSubmitted"
+          @sync="handleLiveStageSync"
           @toggle-verbose="toggleVerbose"
           @live-change="isLiveRunning = $event"
         />

@@ -44,6 +44,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   submitted: []
+  sync: []
   'toggle-verbose': []
   'live-change': [boolean]
 }>()
@@ -139,6 +140,8 @@ function isThreadNearBottom(): boolean {
 let elapsedHandle: ReturnType<typeof setInterval> | null = null
 let pollHandle: ReturnType<typeof setInterval> | null = null
 let pollInFlight = false
+let lastObservedStage: string | null = null
+let lastObservedStatus: string | null = null
 
 const pendingGate = computed(() => props.run.state.pending_human_gate)
 const pendingQuestions = computed<PendingQuestionsView | null>(() => props.run.pending_questions)
@@ -379,6 +382,13 @@ async function pollTraceOnce(runId: string) {
     }
     traceCursor.value = res.next_cursor
 
+    const stageChanged =
+      lastObservedStage !== null && res.current_stage_id !== lastObservedStage
+    const statusChanged =
+      lastObservedStatus !== null && res.status !== lastObservedStatus
+    lastObservedStage = res.current_stage_id
+    lastObservedStatus = res.status
+
     if (liveRunning.value && !res.active && res.status !== 'running' && res.status !== 'pending') {
       liveRunning.value = false
       emit('live-change', false)
@@ -391,6 +401,8 @@ async function pollTraceOnce(runId: string) {
         icon: res.status === 'failed' ? 'i-lucide-x-circle' : 'i-lucide-check-circle-2'
       })
       emit('submitted')
+    } else if (stageChanged || statusChanged) {
+      emit('sync')
     }
   } catch {
     // Ignore transient polling failures while server reloads
@@ -402,6 +414,8 @@ async function pollTraceOnce(runId: string) {
 function startLivePolling(runId: string) {
   stopTimers()
   liveRunning.value = true
+  lastObservedStage = props.run.state.current_stage_id
+  lastObservedStatus = props.run.state.status
   emit('live-change', true)
   startElapsedTimer()
   pollTraceOnce(runId)
@@ -413,6 +427,8 @@ function startLivePolling(runId: string) {
 async function loadInitialTrace(runId: string) {
   traceEntries.value = []
   traceCursor.value = 0
+  lastObservedStage = props.run.state.current_stage_id
+  lastObservedStatus = props.run.state.status
   try {
     const res = await fetchRunTrace(runId, 0)
     traceEntries.value = res.entries
@@ -424,6 +440,17 @@ async function loadInitialTrace(runId: string) {
     // Trace file may not exist on older runs
   }
 }
+
+watch(
+  () => [props.run.active, props.run.state.status] as const,
+  ([active, status]) => {
+    const runId = props.run.state.run_id
+    if (!runId) return
+    if ((active || status === 'running') && !liveRunning.value) {
+      startLivePolling(runId)
+    }
+  }
+)
 
 watch(
   () => props.run.state.run_id,
