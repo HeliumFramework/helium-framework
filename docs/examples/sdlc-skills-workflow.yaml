@@ -31,11 +31,11 @@ inputs:
     description: Descrição inicial da demanda humana (pode ser curta; a Fase 0 refina a intenção).
   lint_cmd:
     type: string
-    default: "echo lint-ok"
+    required: true
     description: Comando determinístico de lint/formatação do projeto alvo.
   test_cmd:
     type: string
-    default: "echo tests-ok"
+    required: true
     description: Comando determinístico da suíte de testes do projeto alvo.
   protected_glob:
     type: string

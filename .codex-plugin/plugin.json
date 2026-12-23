@@ -19,7 +19,7 @@
   "interface": {
     "displayName": "Helium Framework",
     "shortDescription": "SDD, TDD e revisão independente em pt-BR",
-    "longDescription": "Catálogo de 9 skills agênticas em português (pt-BR) cobrindo Captura de Intenção, Discovery, Tech Spec, Auditoria de Spec, Implementação Pragmática, Bugfix TDD, Code Review Independente, Cartografia de Contexto e Autoria de Skills.",
+    "longDescription": "Catálogo de 10 skills agênticas em português (pt-BR) cobrindo SDLC interativo, Captura de Intenção, Discovery, Tech Spec, Auditoria de Spec, Implementação Pragmática, Bugfix TDD, Code Review Independente, Cartografia de Contexto e Autoria de Skills.",
     "developerName": "Helium Framework",
     "category": "Developer Tools",
     "capabilities": [
@@ -28,6 +28,7 @@
       "Write"
     ],
     "defaultPrompt": [
+      "Use $helium-sdlc para iniciar ou retomar uma demanda de ponta a ponta.",
       "Use $intent-capture para esclarecer a intenção de uma nova funcionalidade.",
       "Use $tdd-bugfix para investigar e corrigir um bug com teste de regressão."
     ],

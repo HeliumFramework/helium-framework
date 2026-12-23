@@ -98,13 +98,13 @@ pub fn run_init_command(args: InitArgs) -> Result<()> {
         .lint
         .first()
         .map(String::as_str)
-        .unwrap_or("echo lint-ok");
+        .unwrap_or_default();
     let test_cmd = inventory
         .commands
         .test
         .first()
         .map(String::as_str)
-        .unwrap_or("echo tests-ok");
+        .unwrap_or_default();
 
     let workflow_rel = format!(".helium/workflows/{}", args.preset.file_name());
     let workflow_path = workdir.join(&workflow_rel);

@@ -1,0 +1,4 @@
+interface:
+  display_name: "SDLC interativo do Helium"
+  short_description: "Conduz as cinco fases na CLI com sensores e revisão humana"
+  default_prompt: "Use $helium-sdlc para iniciar ou retomar uma demanda de ponta a ponta."

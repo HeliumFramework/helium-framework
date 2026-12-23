@@ -5,10 +5,18 @@ fn yaml_quote(s: &str) -> String {
     format!("\"{escaped}\"")
 }
 
+fn check_default(command: &str) -> String {
+    if super::session::real_check(command) {
+        format!("default: {}", yaml_quote(command))
+    } else {
+        "required: true".into()
+    }
+}
+
 pub fn render_sdlc_workflow(skills_dir_rel: &str, lint_cmd: &str, test_cmd: &str) -> String {
     let skills_entry = yaml_quote(skills_dir_rel);
-    let lint_default = yaml_quote(lint_cmd);
-    let test_default = yaml_quote(test_cmd);
+    let lint_default = check_default(lint_cmd);
+    let test_default = check_default(test_cmd);
 
     format!(
         r#"# Workflow SDLC Helium (Fase 0 -> Fase 4)
@@ -32,11 +40,11 @@ inputs:
     description: Descrição inicial da demanda ou problema informada pelo humano.
   lint_cmd:
     type: string
-    default: {lint_default}
+    {lint_default}
     description: Comando determinístico de lint/formatação deste repositório.
   test_cmd:
     type: string
-    default: {test_default}
+    {test_default}
     description: Comando determinístico da suíte de testes deste repositório.
   protected_glob:
     type: string
@@ -274,8 +282,8 @@ stages:
 
 pub fn render_bugfix_tdd_workflow(skills_dir_rel: &str, lint_cmd: &str, test_cmd: &str) -> String {
     let skills_entry = yaml_quote(skills_dir_rel);
-    let lint_default = yaml_quote(lint_cmd);
-    let test_default = yaml_quote(test_cmd);
+    let lint_default = check_default(lint_cmd);
+    let test_default = check_default(test_cmd);
 
     format!(
         r#"# Workflow Test-First para Bugfix Helium (Red -> Green -> Review)
@@ -298,15 +306,15 @@ inputs:
     description: Descrição do bug e detalhes para reprodução.
   regression_test_cmd:
     type: string
-    default: {test_default}
+    {test_default}
     description: Comando do teste de regressão focado (deve falhar em Red e passar em Green).
   full_test_cmd:
     type: string
-    default: {test_default}
+    {test_default}
     description: Comando da suíte completa de testes.
   lint_cmd:
     type: string
-    default: {lint_default}
+    {lint_default}
     description: Comando determinístico de lint/formatação.
   regression_test_glob:
     type: string

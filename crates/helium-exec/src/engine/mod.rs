@@ -13,9 +13,8 @@ use crate::sandbox::{ContainerSandbox, LocalProcessSandbox, SandboxError, Sandbo
 use chrono::Utc;
 use helium_core::{
     parse_duration_str, parse_workflow_str, render_template, resolve_inputs, validate_workflow,
-    CoreError, HumanDecision, HumanDecisionKind, PendingGate, ProfilesConfig, RejectPolicy,
-    RunEvent, RunState, RunStatus, SensorReport, ShellMode, SkillError, StageSpec,
-    StepOutcomeSummary, Workflow,
+    CoreError, HumanDecisionKind, PendingGate, ProfilesConfig, RunEvent, RunState, RunStatus,
+    SensorReport, ShellMode, SkillError, StageSpec, StepOutcomeSummary, Workflow,
 };
 use helium_store::{ReviewBundleInput, RunKind, RunStore, SecretMasker, StoreError};
 use serde::Deserialize;
@@ -267,6 +266,11 @@ impl Engine {
         run_id: &str,
         extra_vars: &BTreeMap<String, String>,
     ) -> Result<RunState, ExecError> {
+        if run_id.starts_with("session-") {
+            return Err(ExecError::InvalidState(format!(
+                "use helium session next {run_id} in the agent CLI"
+            )));
+        }
         let store = RunStore::open(workdir, run_id)?;
         let mut state = store.load_state()?;
         let wf = store.load_workflow_snapshot()?;
@@ -330,6 +334,11 @@ impl Engine {
         run_id: &str,
         guidance: Option<String>,
     ) -> Result<RunState, ExecError> {
+        if run_id.starts_with("session-") {
+            return Err(ExecError::InvalidState(format!(
+                "use helium session next {run_id} in the agent CLI"
+            )));
+        }
         let store = RunStore::open(workdir, run_id)?;
         let mut state = store.load_state()?;
         let wf = store.load_workflow_snapshot()?;
@@ -402,112 +411,9 @@ impl Engine {
         kind: HumanDecisionKind,
         comment: Option<String>,
     ) -> Result<RunState, ExecError> {
-        let store = RunStore::open(workdir, run_id)?;
-        let mut state = store.load_state()?;
-        let wf = store.load_workflow_snapshot()?;
-
-        if state.status != RunStatus::WaitingHuman {
-            return Err(ExecError::InvalidState(format!(
-                "run '{run_id}' is not waiting for human review (current status: {:?})",
-                state.status
-            )));
-        }
-
-        let gate = state.pending_human_gate.clone().ok_or_else(|| {
-            ExecError::InvalidState("missing pending_human_gate metadata".to_string())
-        })?;
-
-        let masker = SecretMasker::default();
-        let decision = HumanDecision {
-            stage_id: gate.stage_id.clone(),
-            attempt: gate.attempt,
-            decision: kind,
-            comment: comment.clone(),
-            decided_at: Utc::now(),
-        };
-
-        store.write_decision(&decision, &masker)?;
-        store.append_event(
-            RunEvent::HumanDecisionRecorded {
-                decision: decision.clone(),
-            },
-            &masker,
-        )?;
-
-        let current_stage = wf.stages.get(state.current_stage_index).ok_or_else(|| {
-            ExecError::InvalidState("current stage index out of bounds".to_string())
-        })?;
-
-        match kind {
-            HumanDecisionKind::Approve => {
-                if !state.completed_stages.contains(&gate.stage_id) {
-                    state.completed_stages.push(gate.stage_id.clone());
-                }
-                store.append_event(
-                    RunEvent::StageCompleted {
-                        stage_id: gate.stage_id.clone(),
-                        attempt: gate.attempt,
-                    },
-                    &masker,
-                )?;
-                state.pending_human_gate = None;
-                state.current_stage_index += 1;
-                if state.current_stage_index >= wf.stages.len() {
-                    state.current_stage_id = None;
-                    state.status = RunStatus::Completed;
-                    store.append_event(RunEvent::RunCompleted, &masker)?;
-                } else {
-                    state.current_stage_id = Some(wf.stages[state.current_stage_index].id.clone());
-                    state.status = RunStatus::Pending;
-                }
-            }
-            HumanDecisionKind::Reject => {
-                let policy = current_stage
-                    .human_gate
-                    .as_ref()
-                    .and_then(|g| g.on_reject.clone())
-                    .unwrap_or(RejectPolicy::RerunStage);
-
-                let target_index = match policy {
-                    RejectPolicy::RerunStage => state.current_stage_index,
-                    RejectPolicy::GotoStage(target_id) => wf
-                        .stages
-                        .iter()
-                        .position(|s| s.id == target_id)
-                        .ok_or_else(|| {
-                            ExecError::InvalidState(format!(
-                                "reject target stage '{target_id}' not found"
-                            ))
-                        })?,
-                };
-
-                let target_stage_id = wf.stages[target_index].id.clone();
-                if let Some(fb) = comment {
-                    state.last_feedback.insert(target_stage_id.clone(), fb);
-                }
-
-                let to_clear: Vec<String> = wf.stages[target_index..]
-                    .iter()
-                    .map(|s| s.id.clone())
-                    .collect();
-                state.completed_stages.retain(|id| !to_clear.contains(id));
-
-                state.current_stage_index = target_index;
-                state.current_stage_id = Some(target_stage_id);
-                state.pending_human_gate = None;
-                state.status = RunStatus::Pending;
-            }
-            HumanDecisionKind::Abort => {
-                state.pending_human_gate = None;
-                state.status = RunStatus::Aborted;
-                state.last_error = comment.clone();
-                store.append_event(RunEvent::RunAborted { reason: comment }, &masker)?;
-            }
-        }
-
-        state.updated_at = Utc::now();
-        store.save_state(&state, &masker)?;
-        Ok(state)
+        Ok(RunStore::record_human_decision(
+            workdir, run_id, kind, comment,
+        )?)
     }
 
     fn drive_run(

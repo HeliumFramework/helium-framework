@@ -33,6 +33,8 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Commands {
+    /// Run the SDLC interactively in an existing agent CLI
+    Session(cmd::session::SessionArgs),
     /// Validate a workflow YAML/JSON file against Helium v1 rules and verify declared skills on disk
     Validate {
         /// Path to workflow YAML or JSON file
@@ -251,6 +253,7 @@ fn main() -> Result<()> {
     let cli = Cli::parse();
 
     match cli.command {
+        Commands::Session(args) => cmd::session::run(args)?,
         Commands::Validate { workflow, workdir } => {
             let wf = parse_workflow_file(&workflow)?;
             let mut all_errors = match validate_workflow(&wf) {
@@ -354,15 +357,16 @@ fn main() -> Result<()> {
                 agent_adapter,
                 agent_cmd,
             } => {
-                let engine = build_engine(&workdir, profiles.as_deref(), agent_adapter, agent_cmd)?;
-                let state = engine.record_human_decision(
+                let state = RunStore::record_human_decision(
                     &workdir,
                     &run_id,
                     HumanDecisionKind::Approve,
                     comment,
                 )?;
                 println!("Decision recorded: APPROVE for run '{}'.", state.run_id);
-                if resume && state.status == RunStatus::Pending {
+                if resume && !run_id.starts_with("session-") && state.status == RunStatus::Pending {
+                    let engine =
+                        build_engine(&workdir, profiles.as_deref(), agent_adapter, agent_cmd)?;
                     let next = engine.resume_run(&workdir, &run_id, &BTreeMap::new())?;
                     print_run_summary(&next);
                 } else {
@@ -378,15 +382,16 @@ fn main() -> Result<()> {
                 agent_adapter,
                 agent_cmd,
             } => {
-                let engine = build_engine(&workdir, profiles.as_deref(), agent_adapter, agent_cmd)?;
-                let state = engine.record_human_decision(
+                let state = RunStore::record_human_decision(
                     &workdir,
                     &run_id,
                     HumanDecisionKind::Reject,
                     Some(comment),
                 )?;
                 println!("Decision recorded: REJECT for run '{}'.", state.run_id);
-                if resume && state.status == RunStatus::Pending {
+                if resume && !run_id.starts_with("session-") && state.status == RunStatus::Pending {
+                    let engine =
+                        build_engine(&workdir, profiles.as_deref(), agent_adapter, agent_cmd)?;
                     let next = engine.resume_run(&workdir, &run_id, &BTreeMap::new())?;
                     print_run_summary(&next);
                 } else {
@@ -398,8 +403,7 @@ fn main() -> Result<()> {
                 reason,
                 workdir,
             } => {
-                let engine = Engine::default();
-                let state = engine.record_human_decision(
+                let state = RunStore::record_human_decision(
                     &workdir,
                     &run_id,
                     HumanDecisionKind::Abort,

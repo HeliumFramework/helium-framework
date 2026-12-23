@@ -1,3 +1,4 @@
+mod decisions;
 mod slug;
 use chrono::Utc;
 use helium_core::{
@@ -14,6 +15,8 @@ pub const REDACTED: &str = "***REDACTED***";
 
 #[derive(Debug, Error)]
 pub enum StoreError {
+    #[error("invalid run state for operation: {0}")]
+    InvalidState(String),
     #[error("store I/O error at {path}: {source}")]
     Io {
         path: String,
@@ -242,13 +245,7 @@ impl RunStore {
             path: tmp_path.display().to_string(),
             source,
         })?;
-        // On Windows, fs::rename fails if destination exists; replace cleanly.
-        if path.exists() {
-            fs::remove_file(&path).map_err(|source| StoreError::Io {
-                path: path.display().to_string(),
-                source,
-            })?;
-        }
+        // Replace in one operation so polling readers never see a missing checkpoint.
         fs::rename(&tmp_path, &path).map_err(|source| StoreError::Io {
             path: path.display().to_string(),
             source,

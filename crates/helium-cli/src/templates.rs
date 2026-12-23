@@ -24,6 +24,14 @@ pub struct StarterSkillTemplate {
 
 pub const STARTER_SKILL_TEMPLATES: &[StarterSkillTemplate] = &[
     StarterSkillTemplate {
+        name: "helium-sdlc",
+        raw: include_str!("../../../skills/helium-sdlc/SKILL.md"),
+        files: &[StarterSkillFile {
+            rel_path: "agents/openai.yaml",
+            content: include_str!("../../../skills/helium-sdlc/agents/openai.yaml"),
+        }],
+    },
+    StarterSkillTemplate {
         name: "intent-capture",
         raw: include_str!("../../../skills/intent-capture/SKILL.md"),
         files: &[
@@ -168,8 +176,8 @@ mod tests {
     fn all_starter_skill_templates_pass_strict_validation() {
         assert_eq!(
             STARTER_SKILL_TEMPLATES.len(),
-            9,
-            "expected 9 starter skill templates (8 SDLC/context + skill-author)"
+            10,
+            "expected 10 starter skill templates"
         );
         let tmp = tempdir().unwrap();
         for tpl in STARTER_SKILL_TEMPLATES {

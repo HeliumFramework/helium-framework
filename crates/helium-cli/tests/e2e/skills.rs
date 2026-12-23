@@ -38,14 +38,14 @@ fn e2e_skills_cli_declarative_disk_resolution_export_and_validate() {
         .unwrap();
     assert!(!show_missing.status.success());
 
-    // 3. `list --templates --json` exposes the 9 starter scaffold templates
+    // 3. `list --templates --json` exposes the 10 starter scaffold templates
     let tpl_out = Command::new(helium_bin())
         .args(["skills", "list", "--templates", "--json"])
         .output()
         .unwrap();
     assert!(tpl_out.status.success());
     let tpl_arr: serde_json::Value = serde_json::from_slice(&tpl_out.stdout).unwrap();
-    assert_eq!(tpl_arr.as_array().unwrap().len(), 9);
+    assert_eq!(tpl_arr.as_array().unwrap().len(), 10);
 
     // 4. `helium validate` fails fast when workflow declares a skill missing on disk
     let wf_path = tmp.path().join("needs-skill.yaml");
@@ -150,7 +150,7 @@ stages:
     assert!(list_after.status.success());
     let listed_after: serde_json::Value = serde_json::from_slice(&list_after.stdout).unwrap();
     let arr = listed_after.as_array().unwrap();
-    assert_eq!(arr.len(), 9);
+    assert_eq!(arr.len(), 10);
     assert!(arr
         .iter()
         .any(|s| s["name"] == "intent-capture" && s["source"] == "project-agents"));
@@ -184,7 +184,7 @@ stages:
         "skills validate failed: {}",
         String::from_utf8_lossy(&val_skills.stderr)
     );
-    assert!(String::from_utf8_lossy(&val_skills.stdout).contains("validated 9 skill(s)"));
+    assert!(String::from_utf8_lossy(&val_skills.stdout).contains("validated 10 skill(s)"));
 
     // 7. Export from an external `--from` directory into `.helium/skills`
     let ext_exp = Command::new(helium_bin())
@@ -309,7 +309,11 @@ fn official_skills_evals_json_files_are_valid_and_complete() {
         .filter(|p| p.is_dir() && p.join("SKILL.md").is_file())
         .collect();
     skill_dirs.sort();
-    assert_eq!(skill_dirs.len(), 9, "expected 9 official skills in skills/");
+    assert_eq!(
+        skill_dirs.len(),
+        10,
+        "expected 10 official skills in skills/"
+    );
 
     for dir in skill_dirs {
         let skill_name = dir.file_name().unwrap().to_str().unwrap();
@@ -389,7 +393,7 @@ fn e2e_skills_export_and_init_support_all_harness_targets_and_plugin_manifests()
             .args([
                 "skills",
                 "export",
-                "intent-capture",
+                "--all",
                 "--target",
                 target,
                 "--workdir",
@@ -402,6 +406,34 @@ fn e2e_skills_export_and_init_support_all_harness_targets_and_plugin_manifests()
             "skills export --target {target} failed: {}",
             String::from_utf8_lossy(&out.stderr)
         );
+        assert!(tmp
+            .path()
+            .join(expected_dir)
+            .join("helium-sdlc/SKILL.md")
+            .is_file());
+        let session = Command::new(helium_bin())
+            .current_dir(tmp.path())
+            .args([
+                "session",
+                "start",
+                "--target",
+                target,
+                "--brief",
+                "demo",
+                "--lint",
+                "git diff --check",
+                "--test",
+                "git status",
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            session.status.success(),
+            "{target}: {}",
+            String::from_utf8_lossy(&session.stderr)
+        );
+        let task: serde_json::Value = serde_json::from_slice(&session.stdout).unwrap();
+        assert_eq!(task["stage"], "intent-capture");
         let skill_dir = tmp.path().join(expected_dir).join("intent-capture");
         assert!(
             skill_dir.join("SKILL.md").is_file(),
