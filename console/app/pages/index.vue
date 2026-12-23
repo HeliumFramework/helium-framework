@@ -131,6 +131,12 @@ async function openTab(tabId: string) {
   await ensureTabLoaded(tabId)
 }
 
+async function handleStarted(id: string) {
+  activeRunId.value = id
+  await loadRuns()
+  await selectRun(id)
+}
+
 async function handleDecisionSubmitted() {
   if (!activeRunId.value) return
   await loadRuns(false)
@@ -213,6 +219,7 @@ onMounted(() => {
 
       <template #default="{ collapsed }">
         <div v-if="!collapsed" class="flex flex-col gap-3 h-full min-h-0">
+          <NewRun @started="handleStarted" />
           <UInput
             v-model="searchQuery"
             size="xs"
@@ -382,7 +389,7 @@ onMounted(() => {
               <UIcon name="i-lucide-sparkles" class="size-6" />
             </div>
             <h2 class="text-lg font-bold text-highlighted">
-              Selecione uma Execução de Workflow
+              Inicie uma execução
             </h2>
             <p class="text-sm text-muted">
               Escolha uma execução na caixa lateral para ler especificações em Markdown renderizado, conferir provas dos sensores automáticos, responder perguntas de clarificação e aprovar portões humanos.

@@ -2,6 +2,7 @@ mod console_assets;
 mod handlers;
 mod http;
 mod questions;
+mod start;
 #[cfg(test)]
 mod tests;
 
@@ -167,6 +168,16 @@ async fn handle_connection(mut stream: TcpStream, runtime: UiRuntime) -> Result<
         None => (target.as_str(), None),
     };
 
+    if method == "POST" && path == "/api/runs" && !stream.peer_addr()?.ip().is_loopback() {
+        return write_http_response(
+            &mut stream,
+            403,
+            "application/json",
+            "no-store",
+            br#"{"error":"Local access required"}"#,
+        )
+        .await;
+    }
     let (status, content_type, cache_control, response_body) =
         route_request(&method, path, query, &body, &runtime).await;
     write_http_response(
@@ -193,6 +204,13 @@ async fn route_request(
             "workdir": runtime.cfg.workdir.display().to_string()
         });
         return json_response(200, &payload);
+    }
+
+    if method == "GET" && path == "/api/workflows" {
+        return start::list(runtime);
+    }
+    if method == "POST" && path == "/api/runs" {
+        return start::create(runtime, body).await;
     }
 
     if method == "GET" && path == "/api/runs" {

@@ -209,6 +209,17 @@ impl Engine {
         workflow_path: &Path,
         provided_vars: &BTreeMap<String, String>,
     ) -> Result<RunState, ExecError> {
+        self.start_run_with_callback(workdir, workflow_path, provided_vars, |_| {})
+    }
+
+    /// Notify a host after the durable checkpoint exists and before the first step.
+    pub fn start_run_with_callback(
+        &self,
+        workdir: &Path,
+        workflow_path: &Path,
+        provided_vars: &BTreeMap<String, String>,
+        on_started: impl FnOnce(&RunState),
+    ) -> Result<RunState, ExecError> {
         let workflow_raw = fs::read_to_string(workflow_path)?;
         let wf = parse_workflow_str(&workflow_raw)?;
         validate_workflow(&wf).map_err(|errs| {
@@ -250,6 +261,7 @@ impl Engine {
             &masker,
         )?;
 
+        on_started(&initial_state);
         self.drive_run(
             workdir,
             &store,

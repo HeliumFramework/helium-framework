@@ -120,7 +120,7 @@ enum Commands {
         #[command(subcommand)]
         action: McpAction,
     },
-    /// Launch the built-in local web UI for human review and run inspection
+    /// Launch the local console to start, inspect and review workflows
     Ui {
         /// Host address to bind (defaults to 127.0.0.1 for local-only access)
         #[arg(long, default_value = "127.0.0.1")]
@@ -131,7 +131,7 @@ enum Commands {
         /// Target working directory (defaults to current directory)
         #[arg(long, default_value = ".")]
         workdir: PathBuf,
-        /// Optional path to external agent profiles YAML/JSON (used when resuming from UI)
+        /// Optional path to external agent profiles YAML/JSON (used when starting or resuming from UI)
         #[arg(long)]
         profiles: Option<PathBuf>,
         /// Optional adapter override ('cli', 'codex-cli', 'claude-code', 'opencode', 'kiro-cli', 'deepseek-harness')

@@ -2,6 +2,10 @@
 
 Interface web SDD (*Spec-Driven Development*) em **Nuxt 4 + Nuxt UI v4** (SPA estática + PWA), embutida em tempo de compilação dentro do binário único `helium` via `rust-embed` ([ADR-009](../docs/adr/009-nuxt-ui-pwa-review-console.md)).
 
+## Iniciar uma demanda
+
+Na raiz do projeto, execute `helium init --target codex` e `helium ui --agent-adapter codex-cli`, ou use os perfis configurados para sua equipe. Clique em **Nova execução**, selecione um workflow de `.helium/workflows/`, preencha as entradas e confira os comandos de verificação. O Console exibe o progresso e permite decidir os portões humanos. Sessões iniciadas pela skill `helium-sdlc` também podem ser revisadas no Console e continuam na CLI de origem. Consulte a [ADR-014](../docs/adr/014-sdlc-interativo-e-console.md).
+
 ## Desenvolvimento com Hot Reload
 
 1. Em um terminal, inicie a API local do Helium em qualquer workspace:

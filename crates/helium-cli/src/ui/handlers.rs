@@ -161,6 +161,17 @@ pub(super) async fn handle_post_review(
         }
     };
 
+    if run_id.starts_with("session-") {
+        return match RunStore::record_human_decision(
+            &runtime.cfg.workdir,
+            &run_id,
+            decision,
+            body.comment,
+        ) {
+            Ok(state) => json_response(200, &state),
+            Err(error) => json_response(400, &serde_json::json!({"error":error.to_string()})),
+        };
+    }
     if body.resume && body.async_resume {
         return handle_async_review_resume(runtime, run_id, decision, body.comment).await;
     }

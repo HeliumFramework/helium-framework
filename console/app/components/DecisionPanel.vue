@@ -90,7 +90,8 @@ const needsClarification = computed(
   () => hasPendingQuestions.value && !pendingQuestions.value?.ready_for_approval
 )
 const isBusy = computed(() => submitting.value || liveRunning.value)
-const canRetry = computed(() => props.run.state.status === 'failed' || props.run.state.status === 'pending')
+const nativeSession = computed(() => props.run.state.run_id.startsWith('session-'))
+const canRetry = computed(() => !nativeSession.value && ['failed', 'pending'].includes(props.run.state.status))
 const failureHint = computed(() => {
   const err = (props.run.state.last_error || '').toLowerCase()
   if (err.includes('timed out')) {
@@ -538,7 +539,7 @@ async function handleDecision(decision: 'approve' | 'reject' | 'abort', resume: 
     })
     reviewComment.value = ''
 
-    if (resume && (updated.status === 'running' || updated.status === 'pending')) {
+    if (resume && !nativeSession.value && (updated.status === 'running' || updated.status === 'pending')) {
       toast.add({
         title: `Enviado: ${decisionLabel(decision)}`,
         description: 'Agente iniciado em segundo plano. Ative Verboso para acompanhar ao vivo.',
@@ -855,7 +856,7 @@ onUnmounted(() => {
             variant="subtle"
             icon="i-lucide-check-circle-2"
             title="Clarificação concluída"
-            description="Revise o documento à esquerda e clique em Aprovar e Continuar abaixo."
+            description="Revise o documento à esquerda antes de aprovar."
           />
 
           <!-- Interactive Clarification Questions -->
@@ -993,6 +994,9 @@ onUnmounted(() => {
     </div>
 
     <!-- Pinned Recovery Composer for Failed / Pending Runs -->
+    <div v-if="nativeSession && run.state.status === 'pending'" class="p-4 text-sm">
+      Continue na CLI agêntica com <code class="break-all">helium session next {{ run.state.run_id }}</code>
+    </div>
     <div
       v-if="canRetry && !pendingGate"
       class="shrink-0 border-t border-default bg-default/95 p-3 space-y-2.5"
@@ -1191,7 +1195,7 @@ onUnmounted(() => {
             icon="i-lucide-check-circle-2"
             :loading="isBusy"
             :disabled="isBusy"
-            label="Aprovar e Continuar"
+            :label="nativeSession ? 'Registrar aprovação' : 'Aprovar e Continuar'"
             @click="handleDecision('approve', true)"
           />
           <UButton

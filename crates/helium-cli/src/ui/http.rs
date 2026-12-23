@@ -31,7 +31,7 @@ pub(super) async fn read_http_request(
         }
     };
 
-    let (method, target, content_length) = parse_request_headers(&buf[..header_end])?;
+    let (method, target, content_length, allowed) = parse_request_headers(&buf[..header_end])?;
     let body_start = header_end + 4;
     let target_total = body_start.saturating_add(content_length.min(MAX_REQUEST_BYTES));
     while buf.len() < target_total {
@@ -42,11 +42,22 @@ pub(super) async fn read_http_request(
         buf.extend_from_slice(&chunk[..n]);
     }
 
-    let body = buf[body_start..buf.len().min(target_total)].to_vec();
+    if !allowed || content_length > MAX_REQUEST_BYTES || buf.len() < target_total {
+        write_http_response(
+            stream,
+            403,
+            "application/json",
+            "no-store",
+            br#"{"error":"Invalid request or origin"}"#,
+        )
+        .await?;
+        return Ok(None);
+    }
+    let body = buf[body_start..target_total].to_vec();
     Ok(Some((method, target, body)))
 }
 
-fn parse_request_headers(raw: &[u8]) -> Result<(String, String, usize)> {
+fn parse_request_headers(raw: &[u8]) -> Result<(String, String, usize, bool)> {
     let header_str = String::from_utf8_lossy(raw);
     let mut lines = header_str.split("\r\n");
     let request_line = lines
@@ -60,16 +71,46 @@ fn parse_request_headers(raw: &[u8]) -> Result<(String, String, usize)> {
         .next()
         .ok_or_else(|| anyhow::anyhow!("missing HTTP target"))?;
 
+    let mut host = "";
+    let mut origin = None;
+    let mut json = false;
     let mut content_length: usize = 0;
     for line in lines {
         let Some((k, v)) = line.split_once(':') else {
             continue;
         };
+        if k.eq_ignore_ascii_case("host") {
+            host = v.trim();
+        }
+        if k.eq_ignore_ascii_case("origin") {
+            origin = Some(v.trim());
+        }
+        if k.eq_ignore_ascii_case("content-type") {
+            json = v
+                .trim()
+                .split(';')
+                .next()
+                .is_some_and(|t| t.eq_ignore_ascii_case("application/json"));
+        }
         if k.eq_ignore_ascii_case("content-length") {
             content_length = v.trim().parse().unwrap_or(0);
         }
     }
-    Ok((method.to_string(), target.to_string(), content_length))
+    if method == "POST" && target.split('?').next() == Some("/api/runs") {
+        let local = host
+            .split(':')
+            .next()
+            .is_some_and(|v| matches!(v, "127.0.0.1" | "localhost"))
+            || host.starts_with("[::1]:");
+        if !json
+            || !local
+            || origin.is_some_and(|v| v != format!("http://{host}"))
+            || content_length > MAX_REQUEST_BYTES
+        {
+            return Ok((method.into(), target.into(), content_length, false));
+        }
+    }
+    Ok((method.to_string(), target.to_string(), content_length, true))
 }
 
 fn find_header_end(buf: &[u8]) -> Option<usize> {
@@ -85,6 +126,7 @@ pub(super) async fn write_http_response(
 ) -> Result<()> {
     let reason = match status {
         200 => "OK",
+        202 => "Accepted",
         400 => "Bad Request",
         403 => "Forbidden",
         404 => "Not Found",

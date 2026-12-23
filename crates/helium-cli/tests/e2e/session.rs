@@ -187,3 +187,119 @@ fn native_session_drives_five_stages_without_an_agent_process() {
     let events = fs::read_to_string(run.join("events.jsonl")).unwrap();
     assert!(events.contains("lint_cmd") && events.contains("test_cmd"));
 }
+
+#[test]
+fn console_runs_generated_sdlc_from_creation_to_final_review() {
+    use super::helpers::{mock_agent_bin, portable_cmd_for_bin};
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::TcpStream;
+    use std::process::{Child, Stdio};
+    use std::time::{Duration, Instant};
+    struct Server(Child);
+    impl Drop for Server {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::write(root.join("src/app.txt"), "VERSION=1").unwrap();
+    fs::write(root.join("AGENTS.md"), "rules").unwrap();
+    assert!(Command::new("git")
+        .arg("init")
+        .current_dir(root)
+        .output()
+        .unwrap()
+        .status
+        .success());
+    assert!(Command::new(helium_bin())
+        .arg("init")
+        .current_dir(root)
+        .output()
+        .unwrap()
+        .status
+        .success());
+    let mut server = Server(
+        Command::new(helium_bin())
+            .current_dir(root)
+            .args([
+                "ui",
+                "--port",
+                "0",
+                "--agent-cmd",
+                &portable_cmd_for_bin(mock_agent_bin()),
+            ])
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let mut line = String::new();
+    let mut reader = BufReader::new(server.0.stdout.take().unwrap());
+    reader.read_line(&mut line).unwrap();
+    let addr = line.trim().split_once("http://").unwrap().1;
+    let api = |method: &str, path: &str, body: &str, origin: &str, code: u16| {
+        let mut socket = TcpStream::connect(addr).unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(20)))
+            .unwrap();
+        write!(socket,"{method} {path} HTTP/1.1\r\nHost: {addr}\r\nOrigin: http://{origin}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
+        let mut raw = String::new();
+        socket.read_to_string(&mut raw).unwrap();
+        assert!(raw.starts_with(&format!("HTTP/1.1 {code} ")), "{raw}");
+        serde_json::from_str::<Value>(raw.split_once("\r\n\r\n").unwrap().1).unwrap()
+    };
+    assert_eq!(api("GET", "/api/workflows", "", addr, 200)[0]["stages"], 5);
+    api(
+        "POST",
+        "/api/runs",
+        r#"{"workflow":"../sdlc.yaml"}"#,
+        addr,
+        400,
+    );
+    api(
+        "POST",
+        "/api/runs",
+        r#"{"workflow":"sdlc.yaml"}"#,
+        addr,
+        400,
+    );
+    let body = r#"{"workflow":"sdlc.yaml","inputs":{"feature_brief":"Add greeting","lint_cmd":"git diff --check","test_cmd":"helium check contains src/app.txt --pattern FEATURE=GREETING"}}"#;
+    api("POST", "/api/runs", body, "wrong.example", 403);
+    let response = api("POST", "/api/runs", body, addr, 202);
+    assert_eq!(response["run_id"], "add-greeting");
+    let path = format!("/api/runs/{}", response["run_id"].as_str().unwrap());
+    for stage in [
+        "intent-capture",
+        "discovery",
+        "tech-spec",
+        "code-review",
+        "completed",
+    ] {
+        let start = Instant::now();
+        let state = loop {
+            let detail = api("GET", &path, "", addr, 200);
+            let state = &detail["state"];
+            if !matches!(state["status"].as_str(), Some("running" | "pending")) {
+                break state.clone();
+            }
+            assert!(start.elapsed() < Duration::from_secs(30), "{state}");
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        if stage == "completed" {
+            assert_eq!(state["status"], "completed", "{state}");
+            assert_eq!(state["completed_stages"].as_array().unwrap().len(), 5);
+            break;
+        }
+        assert_eq!(state["status"], "waiting_human", "{state}");
+        assert_eq!(state["current_stage_id"], stage);
+        api(
+            "POST",
+            &format!("{path}/review"),
+            r#"{"decision":"approve","resume":true,"async_resume":true}"#,
+            addr,
+            200,
+        );
+    }
+}

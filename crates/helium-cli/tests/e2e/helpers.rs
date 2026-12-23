@@ -75,6 +75,12 @@ fn main() {
         return;
     }
 
+    if raw.contains(r#""step_id":"capture-intent""#) {
+        let resp = r##"{"status":"pass","summary":"Intent confirmed","outputs":{"intent_doc":"# Greeting","intent_questions":"{\"ready_for_approval\":true,\"questions\":[]}"}}"##;
+        println!("{resp}");
+        return;
+    }
+
     // Phase 3 SDLC Pilot 4-stage E2E steps
     if raw.contains(r#""step_id":"draft-discovery""#) {
         let resp = r##"{"status":"pass","summary":"Discovery drafted from repo snapshot","findings":[],"outputs":{"discovery_doc":"# Discovery\nUpdate src/app.txt to VERSION=2 with FEATURE=GREETING.\n","open_questions":"{\"questions\":[]}"},"usage":{"turns":2,"total_tokens":300}}"##;
