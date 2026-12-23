@@ -2,11 +2,12 @@ use crate::templates;
 use anyhow::{bail, Context, Result};
 use clap::Subcommand;
 use helium_core::{
-    list_available_skills, parse_skill_file, resolve_skill, summarize_skill,
-    validate_skill_document, write_skill_file, SkillIssueSeverity, SkillSource,
+    copy_skill_support_dirs, list_available_skills, parse_skill_file, resolve_skill,
+    summarize_skill, validate_skill_document_in_dir, write_skill_file, SkillIssueSeverity,
+    SkillSource,
 };
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 #[derive(Debug, Subcommand)]
 pub enum SkillsAction {
     /// List declarative skills discovered on disk (.helium/skills, .agents/skills, HELIUM_SKILLS_DIR)
@@ -173,10 +174,25 @@ pub fn run_skills_action(action: SkillsAction) -> Result<()> {
                 };
 
                 for skill_name in &names {
-                    let src_file = resolved_from.join(skill_name).join("SKILL.md");
+                    let src_skill_dir = resolved_from.join(skill_name);
+                    let src_file = src_skill_dir.join("SKILL.md");
                     let doc = parse_skill_file(&src_file, SkillSource::CustomPath)?;
                     let written = write_skill_file(&target_root, &doc.name, &doc.raw, force)?;
-                    println!("Exported '{}' -> {}", doc.name, written.display());
+                    let copied = copy_skill_support_dirs(
+                        &src_skill_dir,
+                        &target_root.join(&doc.name),
+                        force,
+                    )?;
+                    if copied.is_empty() {
+                        println!("Exported '{}' -> {}", doc.name, written.display());
+                    } else {
+                        println!(
+                            "Exported '{}' -> {} (+{} support file(s))",
+                            doc.name,
+                            written.display(),
+                            copied.len()
+                        );
+                    }
                 }
             } else {
                 let selected: Vec<&templates::StarterSkillTemplate> = if all {
@@ -193,8 +209,17 @@ pub fn run_skills_action(action: SkillsAction) -> Result<()> {
                 };
 
                 for tpl in selected {
-                    let written = write_skill_file(&target_root, tpl.name, tpl.raw, force)?;
-                    println!("Exported '{}' -> {}", tpl.name, written.display());
+                    let written = templates::export_starter_template(tpl, &target_root, force)?;
+                    if tpl.files.is_empty() {
+                        println!("Exported '{}' -> {}", tpl.name, written.display());
+                    } else {
+                        println!(
+                            "Exported '{}' -> {} (+{} support file(s))",
+                            tpl.name,
+                            written.display(),
+                            tpl.files.len()
+                        );
+                    }
                 }
             }
         }
@@ -203,23 +228,25 @@ pub fn run_skills_action(action: SkillsAction) -> Result<()> {
             let mut error_count = 0usize;
             let mut warning_count = 0usize;
 
-            let mut check_doc =
-                |label: &str, doc: &helium_core::SkillDocument, expected_dir: Option<&str>| {
-                    total_checked += 1;
-                    let issues = validate_skill_document(doc, expected_dir);
-                    for issue in &issues {
-                        match issue.severity {
-                            SkillIssueSeverity::Error => {
-                                error_count += 1;
-                                eprintln!("ERROR   [{label}] {}: {}", issue.field, issue.message);
-                            }
-                            SkillIssueSeverity::Warning => {
-                                warning_count += 1;
-                                eprintln!("WARNING [{label}] {}: {}", issue.field, issue.message);
-                            }
+            let mut check_doc = |label: &str,
+                                 doc: &helium_core::SkillDocument,
+                                 expected_dir: Option<&str>,
+                                 skill_dir: Option<&Path>| {
+                total_checked += 1;
+                let issues = validate_skill_document_in_dir(doc, expected_dir, skill_dir);
+                for issue in &issues {
+                    match issue.severity {
+                        SkillIssueSeverity::Error => {
+                            error_count += 1;
+                            eprintln!("ERROR   [{label}] {}: {}", issue.field, issue.message);
+                        }
+                        SkillIssueSeverity::Warning => {
+                            warning_count += 1;
+                            eprintln!("WARNING [{label}] {}: {}", issue.field, issue.message);
                         }
                     }
-                };
+                }
+            };
 
             if let Some(target) = path {
                 let resolved = if target.is_absolute() {
@@ -228,18 +255,21 @@ pub fn run_skills_action(action: SkillsAction) -> Result<()> {
                     workdir.join(target)
                 };
                 if resolved.is_file() {
-                    let expected_dir = resolved
-                        .parent()
-                        .and_then(|p| p.file_name())
-                        .and_then(|n| n.to_str());
+                    let parent = resolved.parent();
+                    let expected_dir = parent.and_then(|p| p.file_name()).and_then(|n| n.to_str());
                     let doc = parse_skill_file(&resolved, SkillSource::CustomPath)?;
-                    check_doc(&resolved.display().to_string(), &doc, expected_dir);
+                    check_doc(&resolved.display().to_string(), &doc, expected_dir, parent);
                 } else if resolved.is_dir() {
                     let direct_skill = resolved.join("SKILL.md");
                     if direct_skill.is_file() {
                         let expected_dir = resolved.file_name().and_then(|n| n.to_str());
                         let doc = parse_skill_file(&direct_skill, SkillSource::CustomPath)?;
-                        check_doc(&direct_skill.display().to_string(), &doc, expected_dir);
+                        check_doc(
+                            &direct_skill.display().to_string(),
+                            &doc,
+                            expected_dir,
+                            Some(&resolved),
+                        );
                     } else {
                         let mut entries: Vec<PathBuf> = fs::read_dir(&resolved)
                             .with_context(|| format!("failed to read {}", resolved.display()))?
@@ -254,7 +284,12 @@ pub fn run_skills_action(action: SkillsAction) -> Result<()> {
                             let skill_file = dir.join("SKILL.md");
                             let expected_dir = dir.file_name().and_then(|n| n.to_str());
                             let doc = parse_skill_file(&skill_file, SkillSource::CustomPath)?;
-                            check_doc(&skill_file.display().to_string(), &doc, expected_dir);
+                            check_doc(
+                                &skill_file.display().to_string(),
+                                &doc,
+                                expected_dir,
+                                Some(&dir),
+                            );
                         }
                     }
                 } else {
@@ -270,7 +305,8 @@ pub fn run_skills_action(action: SkillsAction) -> Result<()> {
                 }
                 for summary in skills {
                     let doc = resolve_skill(&workdir, &summary.name)?;
-                    check_doc(&summary.name, &doc, Some(&summary.name));
+                    let skill_dir = Path::new(&doc.source_path).parent();
+                    check_doc(&summary.name, &doc, Some(&summary.name), skill_dir);
                 }
             }
 

@@ -13,11 +13,21 @@ const parsed = computed<Record<string, any> | null>(() => {
   }
 })
 
+interface AuditFindingItem {
+  severity?: string
+  location?: string
+  message: string
+  fix?: string
+}
+
 const mode = computed<'criteria' | 'audit' | 'questions' | 'decision' | 'raw'>(() => {
   const obj = parsed.value
   if (!obj) return 'raw'
   if (Array.isArray(obj.criteria)) return 'criteria'
-  if ((typeof obj.status === 'string' || typeof obj.verdict === 'string') && (Array.isArray(obj.findings) || Array.isArray(obj.blockers))) {
+  if (
+    (typeof obj.status === 'string' || typeof obj.verdict === 'string') &&
+    (Array.isArray(obj.issues) || Array.isArray(obj.findings) || Array.isArray(obj.blockers))
+  ) {
     return 'audit'
   }
   if (Array.isArray(obj.questions)) return 'questions'
@@ -30,18 +40,36 @@ const auditPassed = computed(() => {
   return s === 'pass' || s === 'approve' || s === 'approved'
 })
 
-const auditFindings = computed<string[]>(() => {
-  const raw = parsed.value?.findings || parsed.value?.blockers || []
+const auditFindings = computed<AuditFindingItem[]>(() => {
+  const raw = parsed.value?.issues || parsed.value?.findings || parsed.value?.blockers || []
   if (!Array.isArray(raw)) return []
   return raw.map((item: unknown) => {
-    if (typeof item === 'string') return item
+    if (typeof item === 'string') return { message: item }
     if (item && typeof item === 'object') {
       const rec = item as Record<string, unknown>
-      return String(rec.message || rec.issue || JSON.stringify(item))
+      return {
+        severity: rec.severity ? String(rec.severity) : undefined,
+        location: rec.location ? String(rec.location) : undefined,
+        message: String(rec.issue || rec.message || JSON.stringify(item)),
+        fix: rec.fix ? String(rec.fix) : undefined
+      }
     }
-    return String(item)
+    return { message: String(item) }
   })
 })
+
+const auditDeclined = computed<string[]>(() => {
+  const raw = parsed.value?.declined_to_judge
+  if (!Array.isArray(raw)) return []
+  return raw.map((item: unknown) => (typeof item === 'string' ? item : JSON.stringify(item)))
+})
+
+function findingSeverityColor(severity?: string): 'error' | 'warning' | 'neutral' {
+  const s = (severity || '').toLowerCase()
+  if (s === 'blocker' || s === 'critical' || s === 'high') return 'error'
+  if (s === 'advisory' || s === 'warning' || s === 'medium' || s === 'minor') return 'warning'
+  return 'neutral'
+}
 
 const prettyJson = computed(() => {
   if (!parsed.value) return props.content
@@ -91,16 +119,44 @@ const prettyJson = computed(() => {
       :description="parsed.summary || ''"
     />
 
-    <div v-if="auditFindings.length" class="space-y-2">
+    <div v-if="typeof parsed.checked_criteria === 'number'" class="flex items-center gap-2">
+      <UBadge color="neutral" variant="soft" size="xs">
+        Critérios verificados: {{ parsed.checked_criteria }}
+      </UBadge>
+    </div>
+
+    <div v-if="auditFindings.length" class="space-y-2.5">
       <h4 class="text-xs font-bold uppercase tracking-wider text-muted">
         Apontamentos ({{ auditFindings.length }})
       </h4>
       <div
         v-for="(finding, idx) in auditFindings"
         :key="idx"
-        class="rounded-lg border border-error/40 bg-error/5 px-3.5 py-2.5 text-sm text-highlighted"
+        class="rounded-lg border px-3.5 py-2.5 space-y-1.5 text-sm text-highlighted"
+        :class="findingSeverityColor(finding.severity) === 'warning'
+          ? 'border-warning/40 bg-warning/5'
+          : 'border-error/40 bg-error/5'"
       >
-        {{ finding }}
+        <div v-if="finding.severity || finding.location" class="flex items-center gap-2 flex-wrap">
+          <UBadge
+            v-if="finding.severity"
+            :color="findingSeverityColor(finding.severity)"
+            variant="subtle"
+            size="xs"
+            class="uppercase font-mono"
+          >
+            {{ finding.severity }}
+          </UBadge>
+          <span v-if="finding.location" class="font-mono text-xs text-muted">
+            {{ finding.location }}
+          </span>
+        </div>
+        <p class="leading-snug">
+          {{ finding.message }}
+        </p>
+        <p v-if="finding.fix" class="text-xs text-toned pt-1 border-t border-default/60">
+          <strong>Correção sugerida:</strong> {{ finding.fix }}
+        </p>
       </div>
     </div>
 
@@ -111,6 +167,17 @@ const prettyJson = computed(() => {
       icon="i-lucide-check-circle-2"
       title="Nenhum apontamento bloqueante encontrado"
     />
+
+    <div v-if="auditDeclined.length" class="space-y-1.5">
+      <h4 class="text-xs font-bold uppercase tracking-wider text-muted">
+        Fora de Escopo / Não Julgado ({{ auditDeclined.length }})
+      </h4>
+      <ul class="list-disc pl-5 text-xs text-muted space-y-1">
+        <li v-for="(item, idx) in auditDeclined" :key="idx">
+          {{ item }}
+        </li>
+      </ul>
+    </div>
   </div>
 
   <!-- Questions Preview -->

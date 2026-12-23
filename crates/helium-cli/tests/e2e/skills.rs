@@ -104,6 +104,22 @@ stages:
         .join("intent-capture")
         .join("SKILL.md")
         .is_file());
+    assert!(tmp
+        .path()
+        .join(".agents")
+        .join("skills")
+        .join("intent-capture")
+        .join("references")
+        .join("taxonomia-ambiguidade.md")
+        .is_file());
+    assert!(tmp
+        .path()
+        .join(".agents")
+        .join("skills")
+        .join("independent-code-reviewer")
+        .join("references")
+        .join("checklist-seguranca.md")
+        .is_file());
 
     // 6. Now `validate`, `list`, `show`, and `skills validate` all succeed from disk!
     let val_ok = Command::new(helium_bin())
@@ -197,4 +213,89 @@ stages:
         .join("intent-capture")
         .join("SKILL.md")
         .is_file());
+}
+
+#[test]
+fn e2e_skills_export_copies_references_and_validate_catches_broken_links() {
+    let tmp = tempdir().unwrap();
+    let src_root = tmp.path().join("external-skills");
+    let src_skill = src_root.join("sample-ref");
+    fs::create_dir_all(src_skill.join("references")).unwrap();
+    fs::write(
+        src_skill.join("SKILL.md"),
+        "---\nname: sample-ref\ndescription: Use quando testar referências locais. Não use fora de teste.\n---\n\nVeja [guia](references/guia.md).\n",
+    )
+    .unwrap();
+    fs::write(
+        src_skill.join("references").join("guia.md"),
+        "# Guia Local\n",
+    )
+    .unwrap();
+
+    // Export from external catalog -> must materialize SKILL.md AND references/guia.md
+    let exp = Command::new(helium_bin())
+        .args([
+            "skills",
+            "export",
+            "sample-ref",
+            "--from",
+            src_root.to_str().unwrap(),
+            "--workdir",
+            tmp.path().to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        exp.status.success(),
+        "export --from failed: {}",
+        String::from_utf8_lossy(&exp.stderr)
+    );
+    let exported_ref = tmp
+        .path()
+        .join(".agents")
+        .join("skills")
+        .join("sample-ref")
+        .join("references")
+        .join("guia.md");
+    assert!(
+        exported_ref.is_file(),
+        "expected references/guia.md to be exported"
+    );
+
+    // Validate succeeds while references/guia.md exists
+    let val_ok = Command::new(helium_bin())
+        .args([
+            "skills",
+            "validate",
+            "--workdir",
+            tmp.path().to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        val_ok.status.success(),
+        "validate should pass with valid reference: {}",
+        String::from_utf8_lossy(&val_ok.stderr)
+    );
+
+    // Delete references/guia.md -> validate MUST fail with broken local link error
+    fs::remove_file(&exported_ref).unwrap();
+    let val_broken = Command::new(helium_bin())
+        .args([
+            "skills",
+            "validate",
+            "--workdir",
+            tmp.path().to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        !val_broken.status.success(),
+        "validate must fail when linked reference file is missing"
+    );
+    let stderr = String::from_utf8_lossy(&val_broken.stderr);
+    assert!(
+        stderr.contains("missing file 'references/guia.md'"),
+        "expected missing link message in stderr, got: {stderr}"
+    );
 }

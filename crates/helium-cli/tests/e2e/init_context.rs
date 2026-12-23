@@ -48,6 +48,10 @@ fn cli_init_scaffolds_valid_workflow_skills_and_deterministic_context() {
         .is_file());
     assert!(tmp
         .path()
+        .join(".agents/skills/intent-capture/references/taxonomia-ambiguidade.md")
+        .is_file());
+    assert!(tmp
+        .path()
         .join(".agents/skills/repo-cartographer/SKILL.md")
         .is_file());
 

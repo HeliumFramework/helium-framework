@@ -140,3 +140,60 @@ fn validator_accepts_portuguese_triggers_without_warnings() {
         "expected no validation issues for pt-BR triggers, got: {issues:?}"
     );
 }
+
+#[test]
+fn validator_checks_local_link_existence_in_skill_dir() {
+    let tmp = tempdir().unwrap();
+    let skill_dir = tmp.path().join("linked-skill");
+    fs::create_dir_all(skill_dir.join("references")).unwrap();
+    fs::write(skill_dir.join("references").join("ok.md"), "# Guia\n").unwrap();
+
+    let raw_missing = "---\nname: linked-skill\ndescription: Use quando precisar consultar guias. Não use para tarefas triviais.\n---\n\nConsulte [guia](references/missing.md#sec).\n";
+    let doc_missing = parse_skill_markdown(raw_missing, SkillSource::CustomPath, "test").unwrap();
+    let issues_missing =
+        validate_skill_document_in_dir(&doc_missing, Some("linked-skill"), Some(&skill_dir));
+    assert!(issues_missing.iter().any(|i| {
+        i.field == "body.links"
+            && i.severity == SkillIssueSeverity::Error
+            && i.message.contains("missing file 'references/missing.md'")
+    }));
+
+    let raw_ok = "---\nname: linked-skill\ndescription: Use quando precisar consultar guias. Não use para tarefas triviais.\n---\n\nConsulte [guia](references/ok.md#sec).\n";
+    let doc_ok = parse_skill_markdown(raw_ok, SkillSource::CustomPath, "test").unwrap();
+    let issues_ok = validate_skill_document_in_dir(&doc_ok, Some("linked-skill"), Some(&skill_dir));
+    assert!(
+        issues_ok.is_empty(),
+        "expected existing reference link to pass, got: {issues_ok:?}"
+    );
+}
+
+#[test]
+fn write_skill_bundle_and_copy_support_dirs_materialize_references() {
+    let tmp = tempdir().unwrap();
+    let target = tmp.path().join(".agents").join("skills");
+    let raw = "---\nname: ref-skill\ndescription: Use quando testar bundle. Não use fora de testes.\n---\n\nVeja [guia](references/guia.md).\n";
+
+    // Rejects path traversal in support files
+    assert!(matches!(
+        write_skill_bundle(&target, "ref-skill", raw, &[("../escape.md", "bad")], true),
+        Err(SkillError::InvalidRelativePath { .. })
+    ));
+
+    let written = write_skill_bundle(
+        &target,
+        "ref-skill",
+        raw,
+        &[("references/guia.md", "# Guia de Referência\n")],
+        false,
+    )
+    .unwrap();
+    assert!(written.is_file());
+    let ref_file = target.join("ref-skill").join("references").join("guia.md");
+    assert!(ref_file.is_file());
+
+    // Copy support dirs from source skill to another destination
+    let dst_dir = tmp.path().join(".helium").join("skills").join("ref-skill");
+    let copied = copy_skill_support_dirs(&target.join("ref-skill"), &dst_dir, false).unwrap();
+    assert_eq!(copied.len(), 1);
+    assert!(dst_dir.join("references").join("guia.md").is_file());
+}

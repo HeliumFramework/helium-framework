@@ -5,7 +5,7 @@ use crate::context;
 use crate::templates;
 use anyhow::{bail, Context, Result};
 use clap::{Args, ValueEnum};
-use helium_core::{parse_skill_file, write_skill_file, SkillSource};
+use helium_core::{copy_skill_support_dirs, parse_skill_file, write_skill_file, SkillSource};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -198,6 +198,7 @@ fn export_skills_for_init(
                 continue;
             }
             write_skill_file(target_root, &doc.name, &doc.raw, force)?;
+            copy_skill_support_dirs(&dir, &target_root.join(&doc.name), force)?;
             exported += 1;
         }
     } else {
@@ -207,7 +208,7 @@ fn export_skills_for_init(
                 skipped += 1;
                 continue;
             }
-            write_skill_file(target_root, tpl.name, tpl.raw, force)?;
+            templates::export_starter_template(tpl, target_root, force)?;
             exported += 1;
         }
     }

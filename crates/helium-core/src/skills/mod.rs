@@ -1,9 +1,13 @@
+mod validate;
+
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 use std::env;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use thiserror::Error;
+
+pub use validate::{validate_skill_document, validate_skill_document_in_dir};
 
 /// Strict body line ceiling enforced by Helium (ADR-007) to stay within the empirical sweet spot.
 pub const MAX_SKILL_LINES: usize = 300;
@@ -13,6 +17,8 @@ pub const MAX_SKILL_DESCRIPTION_CHARS: usize = 1024;
 pub const RECOMMENDED_MAX_SKILLS_PER_NODE: usize = 2;
 /// Optional environment variable specifying global/shared skill search directories.
 pub const SKILLS_DIR_ENV_VAR: &str = "HELIUM_SKILLS_DIR";
+/// Standard `agentskills.io` support subdirectories copied during skill materialization.
+const SKILL_SUPPORT_DIRS: &[&str] = &["references", "assets", "scripts", "agents"];
 
 #[derive(Debug, Error)]
 pub enum SkillError {
@@ -22,6 +28,8 @@ pub enum SkillError {
     NotFound { name: String, searched: String },
     #[error("invalid SKILL.md format in {path}: {message}")]
     InvalidFormat { path: String, message: String },
+    #[error("invalid relative support file path '{path}': must stay inside the skill directory")]
+    InvalidRelativePath { path: String },
     #[error("skill file already exists at {path} (use --force to overwrite)")]
     AlreadyExists { path: String },
     #[error("failed to access skill path {path}: {source}")]
@@ -372,9 +380,26 @@ pub fn write_skill_file(
     raw: &str,
     overwrite: bool,
 ) -> Result<PathBuf, SkillError> {
+    write_skill_bundle(target_root, name, raw, &[], overwrite)
+}
+
+/// Writes `SKILL.md` plus optional relative support files (e.g. `references/guide.md`)
+/// into `<target_root>/<name>/`, enforcing safe relative paths and overwrite rules.
+pub fn write_skill_bundle(
+    target_root: &Path,
+    name: &str,
+    raw: &str,
+    extra_files: &[(&str, &str)],
+    overwrite: bool,
+) -> Result<PathBuf, SkillError> {
     if !is_valid_skill_name(name) {
         return Err(SkillError::InvalidName(name.to_string()));
     }
+
+    for (rel_path, _) in extra_files {
+        validate_safe_rel_path(rel_path)?;
+    }
+
     let dest_dir = target_root.join(name);
     let dest_file = dest_dir.join("SKILL.md");
 
@@ -393,150 +418,102 @@ pub fn write_skill_file(
         source: e,
     })?;
 
+    for (rel_path, content) in extra_files {
+        let out_path = dest_dir.join(rel_path);
+        if out_path.exists() && !overwrite {
+            continue;
+        }
+        if let Some(parent) = out_path.parent() {
+            fs::create_dir_all(parent).map_err(|e| SkillError::Io {
+                path: parent.display().to_string(),
+                source: e,
+            })?;
+        }
+        fs::write(&out_path, content).map_err(|e| SkillError::Io {
+            path: out_path.display().to_string(),
+            source: e,
+        })?;
+    }
+
     Ok(dest_file)
 }
 
-/// Validates a parsed `SkillDocument` against `agentskills.io` + ADR-007 quality rules.
-pub fn validate_skill_document(
-    doc: &SkillDocument,
-    expected_dir_name: Option<&str>,
-) -> Vec<SkillValidationIssue> {
-    let mut issues = Vec::new();
-
-    if !is_valid_skill_name(&doc.frontmatter.name) {
-        issues.push(SkillValidationIssue::error(
-            "name",
-            format!(
-                "invalid skill name '{}': expected kebab-case (1..=64 lowercase ASCII letters, digits, single '-')",
-                doc.frontmatter.name
-            ),
-        ));
-    }
-
-    if let Some(dir_name) = expected_dir_name {
-        if doc.frontmatter.name != dir_name {
-            issues.push(SkillValidationIssue::error(
-                "name",
-                format!(
-                    "frontmatter name '{}' does not match parent directory '{}'",
-                    doc.frontmatter.name, dir_name
-                ),
-            ));
-        }
-    }
-
-    let desc = doc.frontmatter.description.trim();
-    if desc.is_empty() {
-        issues.push(SkillValidationIssue::error(
-            "description",
-            "description cannot be empty",
-        ));
-    } else {
-        if desc.chars().count() > MAX_SKILL_DESCRIPTION_CHARS {
-            issues.push(SkillValidationIssue::error(
-                "description",
-                format!(
-                    "description exceeds {MAX_SKILL_DESCRIPTION_CHARS} characters ({} chars)",
-                    desc.chars().count()
-                ),
-            ));
-        }
-        let lower = desc.to_lowercase();
-        let has_activation = lower.contains("use when")
-            || lower.contains("use during")
-            || lower.contains("use quando")
-            || lower.contains("use ao")
-            || lower.contains("use durante");
-        if !has_activation {
-            issues.push(SkillValidationIssue::warning(
-                "description",
-                "description should include an explicit activation trigger (e.g. 'Use quando...' or 'Use when...')",
-            ));
-        }
-        let has_exclusion = lower.contains("don't use")
-            || lower.contains("do not use")
-            || lower.contains("não use")
-            || lower.contains("nao use");
-        if !has_exclusion {
-            issues.push(SkillValidationIssue::warning(
-                "description",
-                "description should include a negative trigger (e.g. 'Não use quando...' or \"Don't use when...\")",
-            ));
-        }
-    }
-
-    if let Some(compat) = &doc.frontmatter.compatibility {
-        if compat.chars().count() > 500 {
-            issues.push(SkillValidationIssue::error(
-                "compatibility",
-                "compatibility must be at most 500 characters",
-            ));
-        }
-    }
-
-    if let Some(cat) = doc.frontmatter.metadata.get("category") {
-        if !matches!(cat.as_str(), "encoded-preference" | "capability-uplift") {
-            issues.push(SkillValidationIssue::warning(
-                "metadata.category",
-                format!(
-                    "unexpected category '{cat}': expected 'encoded-preference' or 'capability-uplift'"
-                ),
-            ));
-        }
-    }
-
-    if doc.body.trim().is_empty() {
-        issues.push(SkillValidationIssue::error(
-            "body",
-            "SKILL.md body cannot be empty",
-        ));
-    } else if doc.line_count > MAX_SKILL_LINES {
-        issues.push(SkillValidationIssue::error(
-            "body",
-            format!(
-                "SKILL.md body has {} lines, exceeding Helium's strict ceiling of {MAX_SKILL_LINES} lines (move heavy material into references/)",
-                doc.line_count
-            ),
-        ));
-    }
-
-    // Validate relative markdown links: no backslashes, no parent traversal, max 1 subdirectory depth
-    for link in extract_markdown_links(&doc.body) {
-        if link.starts_with("http://")
-            || link.starts_with("https://")
-            || link.starts_with("mailto:")
-            || link.starts_with('#')
-        {
+/// Copies standard `agentskills.io` support directories (`references`, `assets`, `scripts`, `agents`)
+/// from an external skill folder on disk into `dest_skill_dir`.
+pub fn copy_skill_support_dirs(
+    src_skill_dir: &Path,
+    dest_skill_dir: &Path,
+    overwrite: bool,
+) -> Result<Vec<PathBuf>, SkillError> {
+    let mut copied = Vec::new();
+    for subdir in SKILL_SUPPORT_DIRS {
+        let src = src_skill_dir.join(subdir);
+        if !src.is_dir() {
             continue;
         }
-        if link.contains('\\') {
-            issues.push(SkillValidationIssue::error(
-                "body.links",
-                format!(
-                    "link '{link}' must use forward slashes '/' for cross-platform compatibility"
-                ),
-            ));
-        }
-        let target_path = link.split('#').next().unwrap_or("");
-        if target_path.starts_with('/') || target_path.contains("..") {
-            issues.push(SkillValidationIssue::error(
-                "body.links",
-                format!("link '{link}' must stay within the skill directory (no absolute paths or '..')"),
-            ));
-        } else {
-            let depth = target_path.split('/').filter(|s| !s.is_empty()).count();
-            if depth > 2 {
-                issues.push(SkillValidationIssue::error(
-                    "body.links",
-                    format!(
-                        "link '{link}' exceeds progressive-disclosure max depth (keep references 1 level deep, e.g. 'references/guide.md')"
-                    ),
-                ));
-            }
-        }
+        let dst = dest_skill_dir.join(subdir);
+        copy_dir_recursive(&src, &dst, overwrite, &mut copied)?;
     }
+    Ok(copied)
+}
 
-    issues
+fn copy_dir_recursive(
+    src_dir: &Path,
+    dst_dir: &Path,
+    overwrite: bool,
+    copied: &mut Vec<PathBuf>,
+) -> Result<(), SkillError> {
+    fs::create_dir_all(dst_dir).map_err(|e| SkillError::Io {
+        path: dst_dir.display().to_string(),
+        source: e,
+    })?;
+    let entries = fs::read_dir(src_dir).map_err(|e| SkillError::Io {
+        path: src_dir.display().to_string(),
+        source: e,
+    })?;
+    for entry in entries {
+        let entry = entry.map_err(|e| SkillError::Io {
+            path: src_dir.display().to_string(),
+            source: e,
+        })?;
+        let src_path = entry.path();
+        let dst_path = dst_dir.join(entry.file_name());
+        if src_path.is_dir() {
+            copy_dir_recursive(&src_path, &dst_path, overwrite, copied)?;
+            continue;
+        }
+        if !src_path.is_file() || (dst_path.exists() && !overwrite) {
+            continue;
+        }
+        fs::copy(&src_path, &dst_path).map_err(|e| SkillError::Io {
+            path: dst_path.display().to_string(),
+            source: e,
+        })?;
+        copied.push(dst_path);
+    }
+    Ok(())
+}
+
+fn validate_safe_rel_path(rel_path: &str) -> Result<(), SkillError> {
+    if rel_path.is_empty() || rel_path.contains('\\') {
+        return Err(SkillError::InvalidRelativePath {
+            path: rel_path.to_string(),
+        });
+    }
+    let path = Path::new(rel_path);
+    if path.is_absolute()
+        || path.components().any(|c| {
+            matches!(
+                c,
+                Component::ParentDir | Component::RootDir | Component::Prefix(_)
+            )
+        })
+    {
+        return Err(SkillError::InvalidRelativePath {
+            path: rel_path.to_string(),
+        });
+    }
+    Ok(())
 }
 
 /// Computes the effective list of skill names for a `step` or `sensor`.
@@ -561,42 +538,6 @@ pub fn effective_skills_for_node(
         }
     }
     out
-}
-
-fn extract_markdown_links(body: &str) -> Vec<String> {
-    let mut links = Vec::new();
-    let mut in_fence = false;
-    for line in body.lines() {
-        let trimmed = line.trim_start();
-        if trimmed.starts_with("```") {
-            in_fence = !in_fence;
-            continue;
-        }
-        if in_fence {
-            continue;
-        }
-        let bytes = line.as_bytes();
-        let mut i = 0;
-        while i < bytes.len() {
-            if bytes[i] == b']' && i + 1 < bytes.len() && bytes[i + 1] == b'(' {
-                if let Some(close_rel) = line[i + 2..].find(')') {
-                    let raw_target = line[i + 2..i + 2 + close_rel].trim();
-                    let target = raw_target
-                        .split_whitespace()
-                        .next()
-                        .unwrap_or("")
-                        .trim_matches(|c| c == '<' || c == '>');
-                    if !target.is_empty() {
-                        links.push(target.to_string());
-                    }
-                    i += 2 + close_rel + 1;
-                    continue;
-                }
-            }
-            i += 1;
-        }
-    }
-    links
 }
 
 #[cfg(test)]
