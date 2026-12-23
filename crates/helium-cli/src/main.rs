@@ -8,6 +8,7 @@ use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
 use cmd::check::{run_check_action, CheckAction};
 use cmd::context::{run_context_action, ContextAction};
+use cmd::graph::{run_graph_action, GraphAction};
 use cmd::init::{run_init_command, InitArgs};
 use cmd::skills::{run_skills_action, SkillsAction};
 use helium_core::{
@@ -150,6 +151,11 @@ enum Commands {
     Context {
         #[command(subcommand)]
         action: ContextAction,
+    },
+    /// Build and query the deterministic AST code graph and structural impact index
+    Graph {
+        #[command(subcommand)]
+        action: GraphAction,
     },
 }
 
@@ -418,6 +424,7 @@ fn main() -> Result<()> {
         Commands::Skills { action } => run_skills_action(action)?,
         Commands::Init(args) => run_init_command(args)?,
         Commands::Context { action } => run_context_action(action)?,
+        Commands::Graph { action } => run_graph_action(action)?,
     }
 
     Ok(())

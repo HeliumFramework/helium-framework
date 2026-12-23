@@ -1,8 +1,9 @@
 # Rust build artifacts
 /target/
 
-# Helium runtime execution state (keep .helium/skills and .helium/context trackable)
+# Helium runtime execution state (keep .helium/skills and .helium/context markdown trackable)
 .helium/runs/
+.helium/context/codegraph.db*
 
 # SDK & tooling caches
 **/__pycache__/

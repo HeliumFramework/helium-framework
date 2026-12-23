@@ -14,6 +14,7 @@ chrono.workspace = true
 clap.workspace = true
 helium-core = { path = "../helium-core" }
 helium-exec = { path = "../helium-exec" }
+helium-graph = { path = "../helium-graph" }
 helium-store = { path = "../helium-store" }
 hex.workspace = true
 rust-embed.workspace = true
