@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type {
+  HarnessesResponse,
   PendingQuestionsView,
   QuestionItem,
   RunDetailResponse,
@@ -48,8 +49,64 @@ const emit = defineEmits<{
 }>()
 
 const toast = useToast()
-const { fetchRunTrace, submitReviewDecision, resumeFailedRun, abortRun } = useHeliumApi()
+const { fetchHarnesses, fetchRunTrace, submitReviewDecision, resumeFailedRun, abortRun } = useHeliumApi()
 const speech = useSpeechToText()
+
+const harnessesInfo = ref<HarnessesResponse | null>(null)
+const selectedAdapter = ref<string>('__default__')
+
+const harnessItems = computed(() => {
+  const info = harnessesInfo.value
+  const items: Array<{ label: string; value: string }> = [
+    {
+      label: info?.default_adapter
+        ? `Padrão (${info.default_adapter})`
+        : info?.profiles_loaded
+          ? 'Padrão (perfis)'
+          : 'Padrão do servidor',
+      value: '__default__'
+    }
+  ]
+  for (const h of info?.harnesses || []) {
+    const tag = h.installed ? '✓' : 'off'
+    items.push({
+      label: `${h.label} [${tag}]`,
+      value: h.id
+    })
+  }
+  return items
+})
+
+const effectiveAdapterArg = computed<string | null>(() =>
+  selectedAdapter.value === '__default__' ? null : selectedAdapter.value
+)
+
+async function loadHarnesses() {
+  try {
+    const info = await fetchHarnesses()
+    harnessesInfo.value = info
+    syncDefaultAdapter()
+  } catch {
+    // Fallback silently to server default
+  }
+}
+
+function syncDefaultAdapter() {
+  if (props.run.last_adapter) {
+    selectedAdapter.value = props.run.last_adapter
+    return
+  }
+  const info = harnessesInfo.value
+  if (info?.default_adapter || info?.profiles_loaded) {
+    selectedAdapter.value = '__default__'
+  } else if (info?.recommended_adapter) {
+    selectedAdapter.value = info.recommended_adapter
+  }
+}
+
+onMounted(() => {
+  loadHarnesses()
+})
 
 const answers = ref<Record<string, { selected: string; custom: string }>>({})
 const reviewComment = ref('')
@@ -91,7 +148,7 @@ const needsClarification = computed(
 )
 const isBusy = computed(() => submitting.value || liveRunning.value)
 const nativeSession = computed(() => props.run.state.run_id.startsWith('session-'))
-const canRetry = computed(() => !nativeSession.value && ['failed', 'pending'].includes(props.run.state.status))
+const canRetry = computed(() => ['failed', 'pending'].includes(props.run.state.status))
 const failureHint = computed(() => {
   const err = (props.run.state.last_error || '').toLowerCase()
   if (err.includes('timed out')) {
@@ -376,6 +433,7 @@ watch(
     liveRunning.value = false
     emit('live-change', false)
     optimisticMessage.value = null
+    syncDefaultAdapter()
     if (runId) {
       await loadInitialTrace(runId)
     }
@@ -535,14 +593,17 @@ async function handleDecision(decision: 'approve' | 'reject' | 'abort', resume: 
       decision,
       comment,
       resume,
-      async_resume: resume
+      async_resume: resume,
+      adapter: resume ? effectiveAdapterArg.value : null
     })
     reviewComment.value = ''
 
-    if (resume && !nativeSession.value && (updated.status === 'running' || updated.status === 'pending')) {
+    if (resume && (updated.status === 'running' || updated.status === 'pending')) {
       toast.add({
         title: `Enviado: ${decisionLabel(decision)}`,
-        description: 'Agente iniciado em segundo plano. Ative Verboso para acompanhar ao vivo.',
+        description: effectiveAdapterArg.value
+          ? `Agente iniciado (${effectiveAdapterArg.value}) em segundo plano. Ative Verboso para acompanhar ao vivo.`
+          : 'Agente iniciado em segundo plano. Ative Verboso para acompanhar ao vivo.',
         color: 'info',
         icon: 'i-lucide-sparkles'
       })
@@ -604,7 +665,8 @@ async function handleRetryStage() {
   try {
     const updated = await resumeFailedRun(props.run.state.run_id, {
       comment,
-      async_resume: true
+      async_resume: true,
+      adapter: effectiveAdapterArg.value
     })
     retryGuidance.value = ''
 
@@ -1057,6 +1119,17 @@ onUnmounted(() => {
         @keydown="handleRetryKeydown"
       />
 
+      <div class="flex items-center gap-2">
+        <span class="text-[11px] text-muted shrink-0">Harness:</span>
+        <USelect
+          v-model="selectedAdapter"
+          :items="harnessItems"
+          size="xs"
+          class="flex-1 min-w-0"
+          :disabled="isBusy"
+        />
+      </div>
+
       <div class="grid grid-cols-2 gap-2">
         <UButton
           block
@@ -1066,7 +1139,7 @@ onUnmounted(() => {
           icon="i-lucide-rotate-cw"
           :loading="isBusy"
           :disabled="isBusy"
-          label="Reexecutar Estágio"
+          :label="run.state.status === 'pending' ? 'Continuar Estágio' : 'Reexecutar Estágio'"
           @click="handleRetryStage"
         />
         <UButton
@@ -1161,6 +1234,17 @@ onUnmounted(() => {
         @keydown="handleComposerKeydown"
       />
 
+      <div class="flex items-center gap-2">
+        <span class="text-[11px] text-muted shrink-0">Harness:</span>
+        <USelect
+          v-model="selectedAdapter"
+          :items="harnessItems"
+          size="xs"
+          class="flex-1 min-w-0"
+          :disabled="isBusy"
+        />
+      </div>
+
       <div class="grid grid-cols-2 gap-2">
         <template v-if="needsClarification">
           <UButton
@@ -1195,7 +1279,7 @@ onUnmounted(() => {
             icon="i-lucide-check-circle-2"
             :loading="isBusy"
             :disabled="isBusy"
-            :label="nativeSession ? 'Registrar aprovação' : 'Aprovar e Continuar'"
+            label="Aprovar e Continuar"
             @click="handleDecision('approve', true)"
           />
           <UButton
@@ -1213,7 +1297,7 @@ onUnmounted(() => {
 
       <details class="pt-1 border-t border-dashed border-default">
         <summary class="text-[11px] text-muted cursor-pointer select-none hover:text-highlighted">
-          Mais ações (apenas pausar / abortar)
+          {{ nativeSession ? 'Mais ações (apenas gravar para continuar na CLI / abortar)' : 'Mais ações (apenas pausar / abortar)' }}
         </summary>
         <div class="flex flex-wrap gap-1.5 mt-2">
           <UButton
@@ -1221,7 +1305,7 @@ onUnmounted(() => {
             color="neutral"
             variant="outline"
             :disabled="isBusy"
-            label="Aprovar (Pausar)"
+            :label="nativeSession ? 'Aprovar (Continuar na CLI)' : 'Aprovar (Pausar)'"
             @click="handleDecision('approve', false)"
           />
           <UButton
@@ -1229,7 +1313,7 @@ onUnmounted(() => {
             color="neutral"
             variant="outline"
             :disabled="isBusy"
-            label="Rejeitar (Pausar)"
+            :label="nativeSession ? 'Rejeitar (Continuar na CLI)' : 'Rejeitar (Pausar)'"
             @click="handleDecision('reject', false)"
           />
           <UButton

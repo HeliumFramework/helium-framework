@@ -79,14 +79,32 @@ pub fn run(args: SessionArgs) -> Result<()> {
             target,
         } => {
             let inventory = crate::context::scan_workspace(root)?;
-            let lint = lint
-                .or_else(|| inventory.commands.lint.first().cloned())
-                .filter(|v| real_check(v))
-                .context("provide a real --lint command")?;
-            let test = test
-                .or_else(|| inventory.commands.test.first().cloned())
-                .filter(|v| real_check(v))
-                .context("provide a real --test command")?;
+            let lint = match lint {
+                Some(v) => {
+                    ensure!(real_check(&v), "provide a real --lint command");
+                    v
+                }
+                None => inventory
+                    .commands
+                    .lint
+                    .first()
+                    .filter(|v| real_check(v))
+                    .cloned()
+                    .unwrap_or_else(|| "helium check auto-verify --kind lint".to_string()),
+            };
+            let test = match test {
+                Some(v) => {
+                    ensure!(real_check(&v), "provide a real --test command");
+                    v
+                }
+                None => inventory
+                    .commands
+                    .test
+                    .first()
+                    .filter(|v| real_check(v))
+                    .cloned()
+                    .unwrap_or_else(|| "helium check auto-verify --kind test".to_string()),
+            };
             ensure!(
                 !brief.trim().is_empty() && !protect.trim().is_empty(),
                 "brief and protected pattern must not be empty"

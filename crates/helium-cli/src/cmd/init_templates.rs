@@ -5,18 +5,21 @@ fn yaml_quote(s: &str) -> String {
     format!("\"{escaped}\"")
 }
 
-fn check_default(command: &str) -> String {
+fn check_default(command: &str, kind: &str) -> String {
     if super::session::real_check(command) {
         format!("default: {}", yaml_quote(command))
     } else {
-        "required: true".into()
+        format!(
+            "default: {}",
+            yaml_quote(&format!("helium check auto-verify --kind {kind}"))
+        )
     }
 }
 
 pub fn render_sdlc_workflow(skills_dir_rel: &str, lint_cmd: &str, test_cmd: &str) -> String {
     let skills_entry = yaml_quote(skills_dir_rel);
-    let lint_default = check_default(lint_cmd);
-    let test_default = check_default(test_cmd);
+    let lint_default = check_default(lint_cmd, "lint");
+    let test_default = check_default(test_cmd, "test");
 
     format!(
         r#"# Workflow SDLC Helium (Fase 0 -> Fase 4)
@@ -41,11 +44,11 @@ inputs:
   lint_cmd:
     type: string
     {lint_default}
-    description: Comando determinístico de lint/formatação deste repositório.
+    description: Comando de lint/formatação (opcional; detectado automaticamente pelo agente e pelo scanner se não informado).
   test_cmd:
     type: string
     {test_default}
-    description: Comando determinístico da suíte de testes deste repositório.
+    description: Comando da suíte de testes (opcional; detectado automaticamente pelo agente e pelo scanner se não informado).
   protected_glob:
     type: string
     default: "AGENTS.md"
@@ -121,6 +124,7 @@ stages:
         prompt: |
           Mapeie arquivos impactados, riscos e opções macro para a intenção aprovada em `artifacts/intent/intent.md`.
           Consulte `.helium/context/repo-map.md` ou `.helium/context/stack-inventory.json` apenas sob demanda.
+          Se identificar comandos específicos de lint ou testes deste repositório, registre-os opcionalmente em `artifacts/discovery/verification-commands.json` no formato `{{"lint_cmd": "...", "test_cmd": "..."}}`.
         inputs:
           - "artifacts/discovery/repo-snapshot.txt"
         outputs:
@@ -282,8 +286,8 @@ stages:
 
 pub fn render_bugfix_tdd_workflow(skills_dir_rel: &str, lint_cmd: &str, test_cmd: &str) -> String {
     let skills_entry = yaml_quote(skills_dir_rel);
-    let lint_default = check_default(lint_cmd);
-    let test_default = check_default(test_cmd);
+    let lint_default = check_default(lint_cmd, "lint");
+    let test_default = check_default(test_cmd, "test");
 
     format!(
         r#"# Workflow Test-First para Bugfix Helium (Red -> Green -> Review)

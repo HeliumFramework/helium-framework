@@ -472,3 +472,206 @@ stages:
         server.abort();
     });
 }
+
+#[test]
+fn review_ui_lists_harnesses_and_supports_session_handoff() {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    rt.block_on(async {
+        let tmp = tempdir().unwrap();
+        let cfg = UiServerConfig {
+            workdir: tmp.path().to_path_buf(),
+            agent_config: AgentRuntimeConfig {
+                agent_adapter_override: Some("opencode".to_string()),
+                ..AgentRuntimeConfig::default()
+            },
+        };
+        let (listener, addr) = bind_ephemeral_ui().await.unwrap();
+        let server = tokio::spawn(serve_listener(listener, Arc::new(cfg)));
+
+        // 1. GET /api/harnesses returns native harness catalog and configured default
+        let resp = http_exchange(addr, "GET /api/harnesses HTTP/1.1\r\nHost: localhost\r\n\r\n").await;
+        assert!(resp.starts_with("HTTP/1.1 200 OK"), "resp: {resp}");
+        let json = extract_json_body(&resp);
+        assert_eq!(json["default_adapter"], "opencode");
+        assert_eq!(json["recommended_adapter"], "opencode");
+        let ids: Vec<&str> = json["harnesses"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|h| h["id"].as_str())
+            .collect();
+        assert!(ids.contains(&"codex-cli"));
+        assert!(ids.contains(&"claude-code"));
+        assert!(ids.contains(&"opencode"));
+        assert!(ids.contains(&"kiro-cli"));
+        assert!(ids.contains(&"deepseek-harness"));
+
+        // 2. Rejects unknown adapter cleanly on review endpoint
+        let bad_body = r#"{"decision":"approve","resume":true,"adapter":"unknown-cli"}"#;
+        let bad_req = format!(
+            "POST /api/runs/session-fake/review HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+            bad_body.len(),
+            bad_body
+        );
+        let bad_resp = http_exchange(addr, &bad_req).await;
+        assert!(bad_resp.starts_with("HTTP/1.1 400"), "resp: {bad_resp}");
+
+        server.abort();
+    });
+}
+
+#[test]
+fn review_ui_switches_workspaces_and_auto_resolves_checks() {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    rt.block_on(async {
+        // Parent workspace has no .helium, child project-a has a run + workflow requiring lint/test
+        let parent = tempdir().unwrap();
+        let proj_a = parent.path().join("project-a");
+        fs::create_dir_all(proj_a.join(".helium/workflows")).unwrap();
+        let wf_path = proj_a.join(".helium/workflows/sdlc.yaml");
+        fs::write(
+            &wf_path,
+            r#"
+apiVersion: helium.dev/v1alpha1
+kind: Workflow
+metadata:
+  name: auto-check-wf
+inputs:
+  feature_brief:
+    type: string
+    required: true
+  lint_cmd:
+    type: string
+    required: true
+  test_cmd:
+    type: string
+    required: true
+stages:
+  - id: s1
+    name: Stage 1
+    steps:
+      - id: write-out
+        kind: command
+        run: "echo '{{ inputs.lint_cmd }}|{{ inputs.test_cmd }}' > $HELIUM_ARTIFACTS_DIR/out.txt"
+        outputs:
+          - name: out
+            path: artifacts/s1/out.txt
+    human_gate:
+      enabled: true
+      summary: Review
+      review_artifacts:
+        - artifacts/s1/out.txt
+"#,
+        )
+        .unwrap();
+
+        // Seed an existing run inside project-a
+        let engine = Engine::default();
+        let seed_inputs = BTreeMap::from([
+            ("feature_brief".to_string(), "Seeded run".to_string()),
+            ("lint_cmd".to_string(), "git status".to_string()),
+            ("test_cmd".to_string(), "git status".to_string()),
+        ]);
+        let seeded = engine
+            .start_run(&proj_a, &wf_path, &seed_inputs)
+            .expect("seed run");
+
+        // Launch UI from parent directory (not project-a!)
+        let cfg = UiServerConfig {
+            workdir: parent.path().to_path_buf(),
+            agent_config: AgentRuntimeConfig::default(),
+        };
+        let (listener, addr) = bind_ephemeral_ui().await.unwrap();
+        let server = tokio::spawn(serve_listener(listener, Arc::new(cfg)));
+
+        // 1. GET /api/workspace from parent detects project-a in `discovered`
+        let ws_resp = http_exchange(addr, "GET /api/workspace HTTP/1.1\r\nHost: localhost\r\n\r\n").await;
+        assert!(ws_resp.starts_with("HTTP/1.1 200 OK"), "ws_resp: {ws_resp}");
+        let ws_json = extract_json_body(&ws_resp);
+        assert_eq!(ws_json["current"]["has_helium"], false);
+        let discovered = ws_json["discovered"].as_array().unwrap();
+        assert_eq!(discovered.len(), 1);
+        assert_eq!(discovered[0]["name"], "project-a");
+        assert_eq!(discovered[0]["runs_count"], 1);
+        assert_eq!(discovered[0]["waiting_human_count"], 1);
+
+        // 2. GET /api/workspace/browse lists project-a with its helium badge
+        let browse_resp = http_exchange(
+            addr,
+            "GET /api/workspace/browse HTTP/1.1\r\nHost: localhost\r\n\r\n",
+        )
+        .await;
+        assert!(browse_resp.starts_with("HTTP/1.1 200 OK"));
+        let browse_json = extract_json_body(&browse_resp);
+        assert_eq!(browse_json["entries"][0]["name"], "project-a");
+        assert_eq!(browse_json["entries"][0]["has_helium"], true);
+
+        // 3. POST /api/workspace switches active directory to project-a
+        let switch_body = serde_json::json!({ "path": proj_a.display().to_string() }).to_string();
+        let switch_req = format!(
+            "POST /api/workspace HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+            switch_body.len(),
+            switch_body
+        );
+        let switch_resp = http_exchange(addr, &switch_req).await;
+        assert!(
+            switch_resp.starts_with("HTTP/1.1 200 OK"),
+            "switch_resp: {switch_resp}"
+        );
+        let switched = extract_json_body(&switch_resp);
+        assert_eq!(switched["current"]["name"], "project-a");
+        assert_eq!(switched["current"]["runs_count"], 1);
+
+        // 4. GET /api/runs now detects the seeded run inside project-a!
+        let runs_resp = http_exchange(addr, "GET /api/runs HTTP/1.1\r\nHost: localhost\r\n\r\n").await;
+        assert!(runs_resp.starts_with("HTTP/1.1 200 OK"));
+        let runs_json = extract_json_body(&runs_resp);
+        assert_eq!(runs_json.as_array().unwrap()[0]["run_id"], seeded.run_id);
+
+        // 5. POST /api/runs WITHOUT lint_cmd or test_cmd succeeds and auto-fills auto-verify!
+        let start_body = r#"{"workflow":"sdlc.yaml","inputs":{"feature_brief":"Nova feature"}}"#;
+        let start_req = format!(
+            "POST /api/runs HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+            start_body.len(),
+            start_body
+        );
+        let start_resp = http_exchange(addr, &start_req).await;
+        assert!(
+            start_resp.starts_with("HTTP/1.1 202"),
+            "start_resp: {start_resp}"
+        );
+        let started_json = extract_json_body(&start_resp);
+        let new_run_id = started_json["run_id"].as_str().unwrap().to_string();
+
+        // Wait briefly for the fast command stage to pause at human gate and check rendered inputs
+        for _ in 0..30 {
+            let det = http_exchange(
+                addr,
+                &format!("GET /api/runs/{new_run_id} HTTP/1.1\r\nHost: localhost\r\n\r\n"),
+            )
+            .await;
+            let det_json = extract_json_body(&det);
+            if det_json["state"]["status"] == "waiting_human" {
+                let art = http_exchange(
+                    addr,
+                    &format!(
+                        "GET /api/runs/{new_run_id}/artifact?path=artifacts/s1/out.txt HTTP/1.1\r\nHost: localhost\r\n\r\n"
+                    ),
+                )
+                .await;
+                assert!(art.contains("helium check auto-verify --kind lint"), "art: {art}");
+                assert!(art.contains("helium check auto-verify --kind test"), "art: {art}");
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+
+        server.abort();
+    });
+}

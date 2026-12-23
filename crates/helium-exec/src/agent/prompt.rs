@@ -113,3 +113,64 @@ pub fn render_harness_prompt(request: &AgentRequest) -> String {
     );
     out
 }
+
+/// Renders a compact delta prompt when resuming an existing native harness session inside
+/// the SAME stage (e.g., after human answers/feedback or a loop sensor failure), avoiding
+/// re-sending full skills, guides, and repository snapshots.
+pub fn render_resume_prompt(request: &AgentRequest) -> String {
+    let mut out = String::new();
+    out.push_str("# Helium Stage Session Continuation\n\n");
+    out.push_str(&format!(
+        "- Stage: `{}` ({}) — Attempt {}\n",
+        request.stage_id, request.stage_name, request.stage_attempt
+    ));
+    if let (Some(iter), Some(max)) = (request.loop_iteration, request.max_iterations) {
+        out.push_str(&format!("- Loop Iteration: {iter} of {max}\n"));
+    }
+    out.push('\n');
+
+    if let Some(fb) = &request.human_feedback {
+        out.push_str("## Mandatory Human Answers / Review Feedback\n\n");
+        out.push_str(fb);
+        out.push_str("\n\n");
+    }
+
+    if !request.prior_sensor_failures.is_empty() {
+        out.push_str("## Prior Sensor Failures To Fix\n\n");
+        for report in &request.prior_sensor_failures {
+            out.push_str(&format!(
+                "- Sensor `{}`: {}\n",
+                report.sensor_id, report.summary
+            ));
+            for finding in &report.findings {
+                out.push_str(&format!("  - Finding: {finding}\n"));
+            }
+        }
+        out.push('\n');
+    }
+
+    if request.human_feedback.is_none() && request.prior_sensor_failures.is_empty() {
+        out.push_str("## Continuation Task\n\n");
+        out.push_str(&request.prompt);
+        out.push_str("\n\n");
+    }
+
+    if !request.declared_outputs.is_empty() {
+        out.push_str("## Updated Declared Outputs Required\n\n");
+        for decl in &request.declared_outputs {
+            out.push_str(&format!(
+                "- name: `{}` -> path: `{}`\n",
+                decl.name, decl.path
+            ));
+        }
+        out.push('\n');
+    }
+
+    out.push_str(
+        "Update the stage deliverables incorporating the feedback above and respond strictly with JSON:\n\
+        ```json\n\
+        {\"status\":\"pass|fail\",\"summary\":\"...\",\"findings\":[],\"outputs\":[{\"name\":\"...\",\"content\":\"...\"}]}\n\
+        ```\n",
+    );
+    out
+}

@@ -307,6 +307,7 @@ stages:
                         stdout: String::new(),
                         stderr: String::new(),
                         duration_ms: 15,
+                        session_id: None,
                     })
                 }
                 "code-change" => {
@@ -354,6 +355,7 @@ stages:
                         stdout: String::new(),
                         stderr: String::new(),
                         duration_ms: 20,
+                        session_id: None,
                     })
                 }
                 "independent-critic" => {
@@ -389,6 +391,7 @@ stages:
                         stdout: String::new(),
                         stderr: String::new(),
                         duration_ms: 10,
+                        session_id: None,
                     })
                 }
                 other => panic!("unexpected step_id: {other}"),
@@ -496,6 +499,7 @@ stages:
                 stdout: String::new(),
                 stderr: String::new(),
                 duration_ms: 5,
+                session_id: None,
             })
         },
     };
@@ -561,6 +565,7 @@ stages:
                 stdout: String::new(),
                 stderr: String::new(),
                 duration_ms: 5,
+                session_id: None,
             })
         },
     };
@@ -637,6 +642,7 @@ stages:
                 stdout: String::new(),
                 stderr: String::new(),
                 duration_ms: 5,
+                session_id: None,
             })
         },
     };
@@ -739,6 +745,7 @@ stages:
                 stdout: String::new(),
                 stderr: String::new(),
                 duration_ms: 5,
+                session_id: None,
             })
         },
     };
@@ -794,5 +801,114 @@ stages:
             ExecError::Skill(helium_core::SkillError::NotFound { .. })
         ),
         "expected SkillError::NotFound, got {err:?}"
+    );
+}
+
+#[test]
+fn resumes_session_within_same_stage_and_resets_across_stages() {
+    use std::sync::Mutex;
+
+    let tmp = tempdir().unwrap();
+    let wf_path = tmp.path().join("session-reuse.yaml");
+    let yaml = r#"
+apiVersion: helium.dev/v1alpha1
+kind: Workflow
+metadata:
+  name: session-reuse-test
+stages:
+  - id: intent
+    name: Intent Capture
+    steps:
+      - id: capture
+        kind: agent
+        prompt: "Ask or finalize intent"
+    human_gate:
+      enabled: true
+      on_reject: rerun_stage
+  - id: discovery
+    name: Discovery
+    steps:
+      - id: analyze
+        kind: agent
+        prompt: "Analyze codebase"
+"#;
+    fs::write(&wf_path, yaml).unwrap();
+
+    type SeenEntry = (String, u32, Option<String>);
+    let seen: Arc<Mutex<Vec<SeenEntry>>> = Arc::new(Mutex::new(Vec::new()));
+    let seen_clone = seen.clone();
+
+    let adapter = FnAgentAdapter {
+        func: move |req: &AgentRequest, ctx: &AgentInvocationContext| {
+            seen_clone.lock().unwrap().push((
+                req.stage_id.clone(),
+                req.stage_attempt,
+                ctx.resume_session_id.clone(),
+            ));
+            Ok(AgentExecutionResult {
+                response: AgentResponse {
+                    status: "pass".to_string(),
+                    summary: Some(format!("{} a{}", req.stage_id, req.stage_attempt)),
+                    findings: Vec::new(),
+                    outputs: BTreeMap::new(),
+                    usage: None,
+                },
+                exit_code: Some(0),
+                stdout: String::new(),
+                stderr: String::new(),
+                duration_ms: 5,
+                session_id: Some(format!("sess-{}", req.stage_id)),
+            })
+        },
+    };
+
+    let engine = Engine::with_adapters(
+        Arc::new(LocalProcessSandbox),
+        Arc::new(adapter),
+        AgentRuntimeConfig::default(),
+    );
+
+    // Attempt 1 on `intent` -> fresh session (`None`), saves `sess-intent`
+    let st1 = engine
+        .start_run(tmp.path(), &wf_path, &BTreeMap::new())
+        .unwrap();
+    assert_eq!(st1.status, RunStatus::WaitingHuman);
+
+    // Human answers questions / requests refinement on SAME stage (`intent` attempt 2) -> MUST resume `sess-intent`
+    engine
+        .record_human_decision(
+            tmp.path(),
+            &st1.run_id,
+            HumanDecisionKind::Reject,
+            Some("Q1: Use SQLite".to_string()),
+        )
+        .unwrap();
+    let st2 = engine
+        .resume_run(tmp.path(), &st1.run_id, &BTreeMap::new())
+        .unwrap();
+    assert_eq!(st2.status, RunStatus::WaitingHuman);
+
+    // Human approves -> advances to `discovery` (NEW stage) -> MUST reset context (`None`)!
+    engine
+        .record_human_decision(
+            tmp.path(),
+            &st1.run_id,
+            HumanDecisionKind::Approve,
+            Some("Approved".to_string()),
+        )
+        .unwrap();
+    let st3 = engine
+        .resume_run(tmp.path(), &st1.run_id, &BTreeMap::new())
+        .unwrap();
+    assert_eq!(st3.status, RunStatus::Completed);
+
+    let log = seen.lock().unwrap().clone();
+    assert_eq!(
+        log,
+        vec![
+            ("intent".to_string(), 1, None),
+            ("intent".to_string(), 2, Some("sess-intent".to_string())),
+            ("discovery".to_string(), 1, None),
+        ]
     );
 }

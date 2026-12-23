@@ -1,8 +1,9 @@
 use super::parse::parse_agent_text_with_usage;
 use super::{
-    build_stream_trace_callback, effective_sandbox_mode, render_harness_prompt, resolve_binary,
-    AgentAdapter, AgentError, AgentExecutionResult, AgentInvocationContext, AgentRequest,
-    AgentResponse, AgentUsage, AGENT_OUTPUT_SCHEMA,
+    build_stream_trace_callback, effective_sandbox_mode, render_harness_prompt,
+    render_resume_prompt, resolve_binary, AgentAdapter, AgentError, AgentExecutionResult,
+    AgentInvocationContext, AgentRequest, AgentResponse, AgentRole, AgentUsage,
+    AGENT_OUTPUT_SCHEMA,
 };
 use crate::agent_trace::parse_claude_stream_json_trace_line;
 use crate::sandbox::{CommandRequest, SandboxProvider};
@@ -10,7 +11,7 @@ use serde_json::Value;
 use std::sync::Arc;
 
 /// Built-in adapter for Anthropic Claude Code CLI (`claude -p --output-format stream-json`)
-/// with strict JSON schema enforcement, ephemeral runs, and read-only plan mode for evaluators.
+/// with strict JSON schema enforcement, intra-stage `--resume` support, and read-only plan mode for evaluators.
 pub struct ClaudeCodeAdapter {
     sandbox: Arc<dyn SandboxProvider>,
 }
@@ -29,12 +30,25 @@ impl AgentAdapter for ClaudeCodeAdapter {
     ) -> Result<AgentExecutionResult, AgentError> {
         let bin = resolve_binary(ctx, "claude");
         let sandbox_mode = effective_sandbox_mode(ctx, request.role);
-        let args = build_claude_code_args(
+        let resume_id = if request.role == AgentRole::Step {
+            ctx.resume_session_id.as_deref()
+        } else {
+            None
+        };
+        let ephemeral = request.role == AgentRole::Sensor;
+
+        let args = build_claude_code_args_full(
             sandbox_mode,
             request.profile.model.as_deref(),
             request.budget.max_turns,
+            resume_id,
+            ephemeral,
         );
-        let prompt = render_harness_prompt(request);
+        let prompt = if resume_id.is_some() {
+            render_resume_prompt(request)
+        } else {
+            render_harness_prompt(request)
+        };
         let line_cb = build_stream_trace_callback(
             request,
             ctx,
@@ -54,8 +68,18 @@ impl AgentAdapter for ClaudeCodeAdapter {
             line_cb,
         )?;
 
-        let (response, extracted_stdout) =
-            parse_claude_stream_output(request.role, &out.stdout, &out.stderr, out.exit_code);
+        let (response, extracted_stdout, captured_session) =
+            parse_claude_stream_output_with_session(
+                request.role,
+                &out.stdout,
+                &out.stderr,
+                out.exit_code,
+            );
+        let session_id = if request.role == AgentRole::Step {
+            captured_session.or_else(|| resume_id.map(ToString::to_string))
+        } else {
+            None
+        };
 
         Ok(AgentExecutionResult {
             response,
@@ -63,14 +87,26 @@ impl AgentAdapter for ClaudeCodeAdapter {
             stdout: extracted_stdout,
             stderr: out.stderr,
             duration_ms: out.duration_ms,
+            session_id,
         })
     }
 }
 
+#[cfg(test)]
 pub(crate) fn build_claude_code_args(
     sandbox_mode: &str,
     model: Option<&str>,
     max_turns: Option<u32>,
+) -> Vec<String> {
+    build_claude_code_args_full(sandbox_mode, model, max_turns, None, true)
+}
+
+pub(crate) fn build_claude_code_args_full(
+    sandbox_mode: &str,
+    model: Option<&str>,
+    max_turns: Option<u32>,
+    resume_session_id: Option<&str>,
+    ephemeral: bool,
 ) -> Vec<String> {
     let compact_schema = compact_json_schema(AGENT_OUTPUT_SCHEMA);
     let mut args = vec![
@@ -78,10 +114,15 @@ pub(crate) fn build_claude_code_args(
         "--output-format".to_string(),
         "stream-json".to_string(),
         "--verbose".to_string(),
-        "--no-session-persistence".to_string(),
-        "--json-schema".to_string(),
-        compact_schema,
     ];
+    if let Some(sid) = resume_session_id.filter(|s| !s.trim().is_empty()) {
+        args.push("--resume".to_string());
+        args.push(sid.to_string());
+    } else if ephemeral {
+        args.push("--no-session-persistence".to_string());
+    }
+    args.push("--json-schema".to_string());
+    args.push(compact_schema);
 
     match sandbox_mode {
         "read-only" => {
@@ -118,19 +159,38 @@ fn compact_json_schema(raw: &str) -> String {
         .unwrap_or_else(|_| raw.to_string())
 }
 
+#[cfg(test)]
 pub(crate) fn parse_claude_stream_output(
     role: super::AgentRole,
     stdout: &str,
     stderr: &str,
     exit_code: i32,
 ) -> (AgentResponse, String) {
+    let (resp, out, _) = parse_claude_stream_output_with_session(role, stdout, stderr, exit_code);
+    (resp, out)
+}
+
+pub(crate) fn parse_claude_stream_output_with_session(
+    role: super::AgentRole,
+    stdout: &str,
+    stderr: &str,
+    exit_code: i32,
+) -> (AgentResponse, String, Option<String>) {
     let mut result_frame: Option<Value> = None;
     let mut text_chunks = Vec::new();
+    let mut session_id: Option<String> = None;
 
     for line in stdout.lines().map(str::trim).filter(|l| l.starts_with('{')) {
         let Ok(val) = serde_json::from_str::<Value>(line) else {
             continue;
         };
+        if let Some(sid) = val
+            .get("session_id")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+        {
+            session_id = Some(sid.to_string());
+        }
         match val.get("type").and_then(Value::as_str) {
             Some("result") => result_frame = Some(val),
             Some("assistant") => {
@@ -164,7 +224,7 @@ pub(crate) fn parse_claude_stream_output(
                     resp.status = "fail".to_string();
                 }
                 let raw = serde_json::to_string(structured).unwrap_or_default();
-                return (resp, raw);
+                return (resp, raw, session_id);
             }
         }
 
@@ -186,7 +246,7 @@ pub(crate) fn parse_claude_stream_output(
         } else {
             fallback_text
         };
-        return (resp, out_str);
+        return (resp, out_str, session_id);
     }
 
     let joined = text_chunks.join("\n");
@@ -196,7 +256,7 @@ pub(crate) fn parse_claude_stream_output(
         &joined
     };
     let resp = parse_agent_text_with_usage(role, source, stderr, exit_code, None);
-    (resp, source.to_string())
+    (resp, source.to_string(), session_id)
 }
 
 fn extract_claude_usage(frame: &Value) -> Option<AgentUsage> {

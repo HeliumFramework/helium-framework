@@ -1,10 +1,12 @@
 mod console_assets;
 mod handlers;
+mod harnesses;
 mod http;
 mod questions;
 mod start;
 #[cfg(test)]
 mod tests;
+mod workspace;
 
 use anyhow::{Context, Result};
 use console_assets::resolve_console_asset;
@@ -26,8 +28,8 @@ use std::collections::HashSet;
 use std::fs;
 #[cfg(test)]
 use std::net::SocketAddr;
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, RwLock};
 #[cfg(test)]
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -41,46 +43,63 @@ pub struct UiServerConfig {
 #[derive(Clone)]
 pub(super) struct UiRuntime {
     pub(super) cfg: Arc<UiServerConfig>,
-    active_runs: Arc<Mutex<HashSet<String>>>,
+    workdir: Arc<RwLock<PathBuf>>,
+    active_runs: Arc<Mutex<HashSet<(PathBuf, String)>>>,
 }
 
 impl UiRuntime {
     fn new(cfg: Arc<UiServerConfig>) -> Self {
+        let initial = workspace::normalize_workdir(&cfg.workdir);
         Self {
             cfg,
+            workdir: Arc::new(RwLock::new(initial)),
             active_runs: Arc::new(Mutex::new(HashSet::new())),
         }
     }
 
-    pub(super) fn is_active(&self, run_id: &str) -> bool {
+    pub(super) fn current_workdir(&self) -> PathBuf {
+        self.workdir
+            .read()
+            .map(|w| w.clone())
+            .unwrap_or_else(|_| self.cfg.workdir.clone())
+    }
+
+    pub(super) fn set_workdir(&self, next: PathBuf) {
+        if let Ok(mut guard) = self.workdir.write() {
+            *guard = next;
+        }
+    }
+
+    pub(super) fn is_active(&self, workdir: &Path, run_id: &str) -> bool {
         self.active_runs
             .lock()
-            .map(|set| set.contains(run_id))
+            .map(|set| set.contains(&(workdir.to_path_buf(), run_id.to_string())))
             .unwrap_or(false)
     }
 
-    pub(super) fn acquire_active(&self, run_id: &str) -> Option<ActiveRunGuard> {
+    pub(super) fn acquire_active(&self, workdir: &Path, run_id: &str) -> Option<ActiveRunGuard> {
+        let key = (workdir.to_path_buf(), run_id.to_string());
         let acquired = self
             .active_runs
             .lock()
-            .map(|mut set| set.insert(run_id.to_string()))
+            .map(|mut set| set.insert(key.clone()))
             .unwrap_or(false);
         acquired.then(|| ActiveRunGuard {
             active_runs: self.active_runs.clone(),
-            run_id: run_id.to_string(),
+            key,
         })
     }
 }
 
 pub(super) struct ActiveRunGuard {
-    active_runs: Arc<Mutex<HashSet<String>>>,
-    run_id: String,
+    active_runs: Arc<Mutex<HashSet<(PathBuf, String)>>>,
+    key: (PathBuf, String),
 }
 
 impl Drop for ActiveRunGuard {
     fn drop(&mut self) {
         if let Ok(mut set) = self.active_runs.lock() {
-            set.remove(&self.run_id);
+            set.remove(&self.key);
         }
     }
 }
@@ -101,6 +120,10 @@ pub(super) struct ReviewPostBody {
     pub(super) resume: bool,
     #[serde(default)]
     pub(super) async_resume: bool,
+    #[serde(default)]
+    pub(super) adapter: Option<String>,
+    #[serde(default)]
+    pub(super) model: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -109,6 +132,10 @@ pub(super) struct ResumePostBody {
     pub(super) comment: Option<String>,
     #[serde(default = "default_true")]
     pub(super) async_resume: bool,
+    #[serde(default)]
+    pub(super) adapter: Option<String>,
+    #[serde(default)]
+    pub(super) model: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -168,7 +195,9 @@ async fn handle_connection(mut stream: TcpStream, runtime: UiRuntime) -> Result<
         None => (target.as_str(), None),
     };
 
-    if method == "POST" && path == "/api/runs" && !stream.peer_addr()?.ip().is_loopback() {
+    let requires_loopback = (method == "POST" && (path == "/api/runs" || path == "/api/workspace"))
+        || (method == "GET" && path == "/api/workspace/browse");
+    if requires_loopback && !stream.peer_addr()?.ip().is_loopback() {
         return write_http_response(
             &mut stream,
             403,
@@ -201,11 +230,25 @@ async fn route_request(
     if method == "GET" && path == "/api/health" {
         let payload = serde_json::json!({
             "status": "ok",
-            "workdir": runtime.cfg.workdir.display().to_string()
+            "workdir": runtime.current_workdir().display().to_string()
         });
         return json_response(200, &payload);
     }
 
+    if method == "GET" && path == "/api/workspace" {
+        return workspace::handle_get_workspace(runtime);
+    }
+    if method == "POST" && path == "/api/workspace" {
+        return workspace::handle_post_workspace(runtime, body);
+    }
+    if method == "GET" && path == "/api/workspace/browse" {
+        let target = query.and_then(|q| query_param(q, "path"));
+        return workspace::handle_browse_workspace(runtime, target.as_deref());
+    }
+
+    if method == "GET" && path == "/api/harnesses" {
+        return harnesses::handle_get_harnesses(runtime);
+    }
     if method == "GET" && path == "/api/workflows" {
         return start::list(runtime);
     }
@@ -214,7 +257,8 @@ async fn route_request(
     }
 
     if method == "GET" && path == "/api/runs" {
-        return match RunStore::list_runs(&runtime.cfg.workdir) {
+        let workdir = runtime.current_workdir();
+        return match RunStore::list_runs(&workdir) {
             Ok(runs) => json_response(200, &runs),
             Err(err) => json_response(500, &serde_json::json!({ "error": err.to_string() })),
         };
@@ -265,7 +309,8 @@ async fn route_run_request(
                 &serde_json::json!({ "error": "missing query parameter 'path'" }),
             );
         };
-        return handle_get_artifact(&runtime.cfg.workdir, &run_id, &rel_path);
+        let workdir = runtime.current_workdir();
+        return handle_get_artifact(&workdir, &run_id, &rel_path);
     }
 
     if method == "GET" && segments.len() == 2 && segments[1] == "trace" {

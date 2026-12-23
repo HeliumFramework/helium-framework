@@ -96,7 +96,8 @@ fn parse_request_headers(raw: &[u8]) -> Result<(String, String, usize, bool)> {
             content_length = v.trim().parse().unwrap_or(0);
         }
     }
-    if method == "POST" && target.split('?').next() == Some("/api/runs") {
+    let path_only = target.split('?').next();
+    if method == "POST" && matches!(path_only, Some("/api/runs" | "/api/workspace")) {
         let local = host
             .split(':')
             .next()

@@ -16,7 +16,9 @@ pub use deepseek::DeepSeekHarnessAdapter;
 pub use kiro::KiroCliAdapter;
 pub use opencode::OpenCodeAdapter;
 pub use parse::parse_agent_stdout;
-pub use prompt::{render_harness_prompt, render_harness_prompt as render_codex_prompt};
+pub use prompt::{
+    render_harness_prompt, render_harness_prompt as render_codex_prompt, render_resume_prompt,
+};
 
 use crate::agent_trace::TraceContext;
 use crate::sandbox::{OutputLineCallback, SandboxError, SandboxProvider};
@@ -240,6 +242,9 @@ pub struct AgentInvocationContext {
     pub env: BTreeMap<String, String>,
     pub timeout: Duration,
     pub trace_sink: Option<TraceSink>,
+    /// Optional native harness session/thread ID to resume within the same stage
+    /// (avoiding full context re-hydration across human answers or loop iterations).
+    pub resume_session_id: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -249,6 +254,8 @@ pub struct AgentExecutionResult {
     pub stdout: String,
     pub stderr: String,
     pub duration_ms: u64,
+    /// Native harness session/thread ID emitted by the CLI, persisted per `(stage, step, adapter)`.
+    pub session_id: Option<String>,
 }
 
 pub trait AgentAdapter: Send + Sync {

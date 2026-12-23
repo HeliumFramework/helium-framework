@@ -1,8 +1,8 @@
 use super::parse::parse_agent_text_with_usage;
 use super::{
-    build_stream_trace_callback, effective_sandbox_mode, render_harness_prompt, resolve_binary,
-    AgentAdapter, AgentError, AgentExecutionResult, AgentInvocationContext, AgentRequest,
-    AgentUsage, AGENT_OUTPUT_SCHEMA,
+    build_stream_trace_callback, effective_sandbox_mode, render_harness_prompt,
+    render_resume_prompt, resolve_binary, AgentAdapter, AgentError, AgentExecutionResult,
+    AgentInvocationContext, AgentRequest, AgentRole, AgentUsage, AGENT_OUTPUT_SCHEMA,
 };
 use crate::agent_trace::parse_codex_jsonl_trace_line;
 use crate::sandbox::{CommandRequest, SandboxProvider};
@@ -11,8 +11,8 @@ use std::path::Path;
 use std::sync::Arc;
 use tempfile::tempdir;
 
-/// Built-in adapter for OpenAI Codex CLI (`codex exec`) with structured JSON output schema,
-/// ephemeral sessions (context reset), and automatic read-only sandboxing for evaluators.
+/// Built-in adapter for OpenAI Codex CLI (`codex exec` / `codex exec resume`) with structured JSON
+/// output schema, intra-stage session reuse for steps, and ephemeral read-only sandboxing for sensors.
 pub struct CodexCliAdapter {
     sandbox: Arc<dyn SandboxProvider>,
 }
@@ -36,14 +36,32 @@ impl AgentAdapter for CodexCliAdapter {
 
         let codex_bin = resolve_binary(ctx, "codex");
         let sandbox_mode = effective_sandbox_mode(ctx, request.role);
-        let args = build_codex_exec_args(
-            sandbox_mode,
-            &ctx.working_dir,
-            &schema_path,
-            &last_msg_path,
-            request.profile.model.as_deref(),
-        );
-        let prompt = render_harness_prompt(request);
+        let resume_id = if request.role == AgentRole::Step {
+            ctx.resume_session_id.as_deref()
+        } else {
+            None
+        };
+        let ephemeral = request.role == AgentRole::Sensor;
+
+        let (args, prompt) = if let Some(tid) = resume_id {
+            (
+                build_codex_resume_args(tid, &last_msg_path, request.profile.model.as_deref()),
+                render_resume_prompt(request),
+            )
+        } else {
+            (
+                build_codex_exec_args_with_ephemeral(
+                    sandbox_mode,
+                    &ctx.working_dir,
+                    &schema_path,
+                    &last_msg_path,
+                    request.profile.model.as_deref(),
+                    ephemeral,
+                ),
+                render_harness_prompt(request),
+            )
+        };
+
         let line_cb =
             build_stream_trace_callback(request, ctx, "Codex stderr", parse_codex_jsonl_trace_line);
 
@@ -60,6 +78,11 @@ impl AgentAdapter for CodexCliAdapter {
         )?;
 
         let usage = extract_codex_jsonl_usage(&out.stdout);
+        let session_id = if request.role == AgentRole::Step {
+            extract_codex_thread_id(&out.stdout).or_else(|| resume_id.map(ToString::to_string))
+        } else {
+            None
+        };
         let raw_msg = fs::read_to_string(&last_msg_path).unwrap_or_default();
         let response =
             parse_agent_text_with_usage(request.role, &raw_msg, &out.stderr, out.exit_code, usage);
@@ -74,10 +97,12 @@ impl AgentAdapter for CodexCliAdapter {
             },
             stderr: out.stderr,
             duration_ms: out.duration_ms,
+            session_id,
         })
     }
 }
 
+#[cfg(test)]
 pub(crate) fn build_codex_exec_args(
     sandbox_mode: &str,
     working_dir: &Path,
@@ -85,9 +110,29 @@ pub(crate) fn build_codex_exec_args(
     last_msg_path: &Path,
     model: Option<&str>,
 ) -> Vec<String> {
-    let mut args = vec![
-        "exec".to_string(),
-        "--ephemeral".to_string(),
+    build_codex_exec_args_with_ephemeral(
+        sandbox_mode,
+        working_dir,
+        schema_path,
+        last_msg_path,
+        model,
+        true,
+    )
+}
+
+pub(crate) fn build_codex_exec_args_with_ephemeral(
+    sandbox_mode: &str,
+    working_dir: &Path,
+    schema_path: &Path,
+    last_msg_path: &Path,
+    model: Option<&str>,
+    ephemeral: bool,
+) -> Vec<String> {
+    let mut args = vec!["exec".to_string()];
+    if ephemeral {
+        args.push("--ephemeral".to_string());
+    }
+    args.extend([
         "--skip-git-repo-check".to_string(),
         "--color".to_string(),
         "never".to_string(),
@@ -102,7 +147,7 @@ pub(crate) fn build_codex_exec_args(
         schema_path.display().to_string(),
         "-o".to_string(),
         last_msg_path.display().to_string(),
-    ];
+    ]);
 
     if let Some(m) = model.filter(|m| !m.trim().is_empty()) {
         args.push("-m".to_string());
@@ -111,6 +156,49 @@ pub(crate) fn build_codex_exec_args(
 
     args.push("-".to_string());
     args
+}
+
+pub(crate) fn build_codex_resume_args(
+    thread_id: &str,
+    last_msg_path: &Path,
+    model: Option<&str>,
+) -> Vec<String> {
+    let mut args = vec![
+        "exec".to_string(),
+        "resume".to_string(),
+        "--skip-git-repo-check".to_string(),
+        "--json".to_string(),
+        "-c".to_string(),
+        "approval_policy=\"never\"".to_string(),
+        "-o".to_string(),
+        last_msg_path.display().to_string(),
+    ];
+    if let Some(m) = model.filter(|m| !m.trim().is_empty()) {
+        args.push("-m".to_string());
+        args.push(m.to_string());
+    }
+    args.push(thread_id.to_string());
+    args.push("-".to_string());
+    args
+}
+
+pub(crate) fn extract_codex_thread_id(stdout: &str) -> Option<String> {
+    for line in stdout.lines().map(str::trim).filter(|l| l.starts_with('{')) {
+        let Ok(val) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
+        if val.get("type").and_then(|v| v.as_str()) == Some("thread.started") {
+            if let Some(tid) = val
+                .get("thread_id")
+                .or_else(|| val.get("session_id"))
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.trim().is_empty())
+            {
+                return Some(tid.to_string());
+            }
+        }
+    }
+    None
 }
 
 pub fn extract_codex_jsonl_usage(stdout: &str) -> Option<AgentUsage> {

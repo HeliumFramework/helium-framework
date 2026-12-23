@@ -96,6 +96,52 @@ export interface PendingQuestionsView {
   questions: QuestionItem[]
 }
 
+export interface HarnessDescriptor {
+  id: string
+  label: string
+  binary: string
+  installed: boolean
+  resumes_session: boolean
+}
+
+export interface HarnessesResponse {
+  default_adapter: string | null
+  profiles_loaded: boolean
+  recommended_adapter: string | null
+  harnesses: HarnessDescriptor[]
+}
+
+export interface WorkspaceSummary {
+  path: string
+  name: string
+  has_helium: boolean
+  workflows_count: number
+  runs_count: number
+  waiting_human_count: number
+  last_opened_at?: string | null
+}
+
+export interface WorkspaceResponse {
+  current: WorkspaceSummary
+  recent: WorkspaceSummary[]
+  discovered: WorkspaceSummary[]
+}
+
+export interface BrowseEntry {
+  name: string
+  path: string
+  has_helium: boolean
+  runs_count: number
+  waiting_human_count: number
+}
+
+export interface BrowseWorkspaceResponse {
+  current: WorkspaceSummary
+  parent: string | null
+  drives: string[]
+  entries: BrowseEntry[]
+}
+
 export interface RunDetailResponse {
   state: RunState
   stages: StageMeta[]
@@ -104,6 +150,7 @@ export interface RunDetailResponse {
   artifacts: string[]
   pending_questions: PendingQuestionsView | null
   active?: boolean
+  last_adapter?: string | null
 }
 
 export type TraceKind =

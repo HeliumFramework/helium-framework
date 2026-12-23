@@ -184,3 +184,105 @@ fn codex_prompt_renders_active_skills_section() {
     assert!(rendered.contains("### Skill: `intent-capture` (source: `built-in`)"));
     assert!(rendered.contains("Ask at most 3 questions."));
 }
+
+#[test]
+fn intra_stage_resume_builders_and_delta_prompt_work_for_codex_claude_and_opencode() {
+    use super::claude::{build_claude_code_args_full, parse_claude_stream_output_with_session};
+    use super::codex::{
+        build_codex_exec_args_with_ephemeral, build_codex_resume_args, extract_codex_thread_id,
+    };
+    use super::opencode::{
+        build_opencode_args_with_session, parse_opencode_jsonl_output_with_session,
+    };
+
+    // Codex: step run omits --ephemeral and extracts thread_id; resume passes `exec resume <tid> -`
+    let step_args = build_codex_exec_args_with_ephemeral(
+        "workspace-write",
+        std::path::Path::new("/repo"),
+        std::path::Path::new("/tmp/schema.json"),
+        std::path::Path::new("/tmp/last.json"),
+        Some("gpt-5"),
+        false,
+    );
+    assert!(!step_args.contains(&"--ephemeral".to_string()));
+    assert_eq!(
+        extract_codex_thread_id("{\"type\":\"thread.started\",\"thread_id\":\"thr_123\"}\n"),
+        Some("thr_123".to_string())
+    );
+    let codex_resume = build_codex_resume_args(
+        "thr_123",
+        std::path::Path::new("/tmp/last.json"),
+        Some("gpt-5"),
+    );
+    assert_eq!(codex_resume[0], "exec");
+    assert_eq!(codex_resume[1], "resume");
+    assert!(codex_resume.contains(&"thr_123".to_string()));
+    assert_eq!(codex_resume.last().map(String::as_str), Some("-"));
+
+    // Claude Code: step persists session, captures session_id, and resumes with --resume
+    let claude_step = build_claude_code_args_full("workspace-write", None, None, None, false);
+    assert!(!claude_step.contains(&"--no-session-persistence".to_string()));
+    let (_, _, sid) = parse_claude_stream_output_with_session(
+        AgentRole::Step,
+        "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"cls_99\"}\n{\"type\":\"result\",\"is_error\":false,\"session_id\":\"cls_99\",\"structured_output\":{\"status\":\"pass\",\"summary\":\"ok\",\"findings\":[],\"outputs\":[]}}\n",
+        "",
+        0,
+    );
+    assert_eq!(sid.as_deref(), Some("cls_99"));
+    let claude_resume =
+        build_claude_code_args_full("workspace-write", None, None, Some("cls_99"), false);
+    assert!(claude_resume.contains(&"--resume".to_string()));
+    assert!(claude_resume.contains(&"cls_99".to_string()));
+
+    // OpenCode: captures sessionID, enables --auto for build, and passes --session on resume
+    let oc_resume = build_opencode_args_with_session("workspace-write", None, Some("ses_77"));
+    assert!(oc_resume.contains(&"--auto".to_string()));
+    assert!(oc_resume.contains(&"--session".to_string()));
+    assert!(oc_resume.contains(&"ses_77".to_string()));
+    let (_, _, oc_sid) = parse_opencode_jsonl_output_with_session(
+        AgentRole::Step,
+        "{\"type\":\"step_start\",\"sessionID\":\"ses_77\"}\n{\"type\":\"text\",\"part\":{\"text\":\"{\\\"status\\\":\\\"pass\\\",\\\"summary\\\":\\\"ok\\\",\\\"findings\\\":[],\\\"outputs\\\":[]}\"}}\n",
+        "",
+        0,
+    );
+    assert_eq!(oc_sid.as_deref(), Some("ses_77"));
+
+    // Delta prompt omits full skill body and keeps human feedback concise
+    let req = AgentRequest {
+        protocol_version: AGENT_PROTOCOL_VERSION.to_string(),
+        run_id: "run-1".to_string(),
+        stage_id: "intent".to_string(),
+        stage_name: "Intent Capture".to_string(),
+        stage_attempt: 2,
+        context_session_id: "run-1-intent-a2".to_string(),
+        context_reset: false,
+        loop_iteration: None,
+        max_iterations: None,
+        step_id: "capture-intent".to_string(),
+        role: AgentRole::Step,
+        profile: AgentProfileInfo::default(),
+        prompt: "Full original prompt".to_string(),
+        working_dir: ".".to_string(),
+        run_dir: ".helium/runs/run-1".to_string(),
+        artifacts_dir: ".helium/runs/run-1/artifacts/intent".to_string(),
+        guides: Vec::new(),
+        skills: vec![AgentSkillInput {
+            name: "intent-capture".to_string(),
+            description: "desc".to_string(),
+            source: "disk".to_string(),
+            content: "HUGE_SKILL_BODY_SHOULD_NOT_REPEAT".to_string(),
+        }],
+        inputs: Vec::new(),
+        declared_outputs: Vec::new(),
+        human_feedback: Some("Q1: Use SQLite local".to_string()),
+        prior_sensor_failures: Vec::new(),
+        budget: AgentRequestBudget {
+            max_turns: None,
+            max_tokens: None,
+            timeout_ms: 30_000,
+        },
+    };
+    let delta = render_resume_prompt(&req);
+    assert!(delta.contains("Q1: Use SQLite local"));
+    assert!(!delta.contains("HUGE_SKILL_BODY_SHOULD_NOT_REPEAT"));
+}

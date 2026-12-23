@@ -84,6 +84,7 @@ impl AgentAdapter for ProcessAgentAdapter {
             stdout: out.stdout,
             stderr: out.stderr,
             duration_ms: out.duration_ms,
+            session_id: None,
         })
     }
 }

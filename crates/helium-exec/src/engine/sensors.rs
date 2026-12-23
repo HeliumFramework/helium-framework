@@ -199,6 +199,7 @@ impl Engine {
             env,
             timeout,
             trace_sink: Some(trace_sink),
+            resume_session_id: None,
         };
 
         let result = self.agent_adapter.invoke(&request, &ctx)?;

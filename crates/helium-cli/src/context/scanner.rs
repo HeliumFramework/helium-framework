@@ -224,37 +224,121 @@ fn classify_infrastructure(rel: &str, file_name: &str) -> Option<&'static str> {
 
 fn detect_commands(workdir: &Path, manifests: &[ManifestEntry]) -> DetectedCommands {
     let mut cmds = DetectedCommands::default();
+    detect_commands_in_dir(workdir, "", manifests, &mut cmds);
 
-    let has_root = |name: &str| manifests.iter().any(|m| m.path == name);
-
-    if has_root("Cargo.toml") {
-        push_unique(&mut cmds.build, "cargo build");
-        push_unique(&mut cmds.test, "cargo test");
-        push_unique(
-            &mut cmds.lint,
-            "cargo fmt --check && cargo clippy --all-targets -- -D warnings",
-        );
-    }
-
-    if has_root("package.json") {
-        detect_node_commands(workdir, &mut cmds);
-    }
-
-    if has_root("pyproject.toml") || has_root("requirements.txt") {
-        push_unique(&mut cmds.test, "pytest");
-        if fs::read_to_string(workdir.join("pyproject.toml")).is_ok_and(|raw| raw.contains("ruff"))
-        {
-            push_unique(&mut cmds.lint, "ruff check .");
+    // Monorepo / single-subproject fallback when root has no manifests with commands
+    if cmds.test.is_empty() && cmds.lint.is_empty() && cmds.build.is_empty() {
+        let mut subdirs: BTreeSet<String> = BTreeSet::new();
+        for m in manifests {
+            if let Some((first, rest)) = m.path.split_once('/') {
+                if !rest.contains('/') {
+                    subdirs.insert(first.to_string());
+                }
+            }
+        }
+        if subdirs.len() == 1 {
+            if let Some(sub) = subdirs.into_iter().next() {
+                detect_commands_in_dir(&workdir.join(&sub), &sub, manifests, &mut cmds);
+            }
         }
     }
 
-    if has_root("go.mod") {
-        push_unique(&mut cmds.build, "go build ./...");
-        push_unique(&mut cmds.test, "go test ./...");
-        push_unique(&mut cmds.lint, "go vet ./...");
+    cmds
+}
+
+fn detect_commands_in_dir(
+    dir: &Path,
+    prefix: &str,
+    manifests: &[ManifestEntry],
+    cmds: &mut DetectedCommands,
+) {
+    let has_manifest = |name: &str| {
+        let target = if prefix.is_empty() {
+            name.to_string()
+        } else {
+            format!("{prefix}/{name}")
+        };
+        manifests.iter().any(|m| m.path == target)
+    };
+    let has_ext = |ext: &str| {
+        manifests.iter().any(|m| {
+            let matches_dir = if prefix.is_empty() {
+                !m.path.contains('/')
+            } else {
+                m.path
+                    .strip_prefix(&format!("{prefix}/"))
+                    .is_some_and(|rest| !rest.contains('/'))
+            };
+            matches_dir && m.path.ends_with(ext)
+        })
+    };
+    let wrap = |cmd: &str| {
+        if prefix.is_empty() {
+            cmd.to_string()
+        } else {
+            format!("cd {prefix} && {cmd}")
+        }
+    };
+
+    if has_manifest("Cargo.toml") {
+        push_unique(&mut cmds.build, &wrap("cargo build"));
+        push_unique(&mut cmds.test, &wrap("cargo test"));
+        push_unique(
+            &mut cmds.lint,
+            &wrap("cargo fmt --check && cargo clippy --all-targets -- -D warnings"),
+        );
     }
 
-    cmds
+    if has_manifest("package.json") {
+        let mut node_cmds = DetectedCommands::default();
+        detect_node_commands(dir, &mut node_cmds);
+        for c in node_cmds.build {
+            push_unique(&mut cmds.build, &wrap(&c));
+        }
+        for c in node_cmds.test {
+            push_unique(&mut cmds.test, &wrap(&c));
+        }
+        for c in node_cmds.lint {
+            push_unique(&mut cmds.lint, &wrap(&c));
+        }
+    }
+
+    if has_manifest("pyproject.toml") || has_manifest("requirements.txt") {
+        push_unique(&mut cmds.test, &wrap("pytest"));
+        if fs::read_to_string(dir.join("pyproject.toml")).is_ok_and(|raw| raw.contains("ruff")) {
+            push_unique(&mut cmds.lint, &wrap("ruff check ."));
+        }
+    }
+
+    if has_manifest("go.mod") {
+        push_unique(&mut cmds.build, &wrap("go build ./..."));
+        push_unique(&mut cmds.test, &wrap("go test ./..."));
+        push_unique(&mut cmds.lint, &wrap("go vet ./..."));
+    }
+
+    if has_manifest("pom.xml") {
+        push_unique(&mut cmds.build, &wrap("mvn -B compile"));
+        push_unique(&mut cmds.test, &wrap("mvn -B test"));
+    }
+
+    if has_manifest("build.gradle") || has_manifest("build.gradle.kts") {
+        let gradle = if dir.join("gradlew").is_file() {
+            "./gradlew"
+        } else {
+            "gradle"
+        };
+        push_unique(&mut cmds.build, &wrap(&format!("{gradle} build -x test")));
+        push_unique(&mut cmds.test, &wrap(&format!("{gradle} test")));
+    }
+
+    if has_ext(".sln") || has_ext(".csproj") {
+        push_unique(&mut cmds.build, &wrap("dotnet build --nologo"));
+        push_unique(&mut cmds.test, &wrap("dotnet test --nologo"));
+        push_unique(
+            &mut cmds.lint,
+            &wrap("dotnet format --verify-no-changes --no-restore"),
+        );
+    }
 }
 
 fn detect_node_commands(workdir: &Path, cmds: &mut DetectedCommands) {

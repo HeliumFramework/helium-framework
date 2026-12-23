@@ -3,6 +3,8 @@ import type { RunDetailResponse, RunSummary } from '~/types/helium'
 
 const toast = useToast()
 const { fetchRuns, fetchRunDetail, fetchArtifactText } = useHeliumApi()
+const speech = useSpeechToText()
+const workspaceSwitcherRef = ref<{ refresh: () => Promise<void> } | null>(null)
 
 const runs = ref<RunSummary[]>([])
 const loadingRuns = ref(false)
@@ -135,6 +137,21 @@ async function handleStarted(id: string) {
   activeRunId.value = id
   await loadRuns()
   await selectRun(id)
+  workspaceSwitcherRef.value?.refresh()
+}
+
+async function handleWorkspaceChanged() {
+  activeRunId.value = null
+  activeRun.value = null
+  artifactCache.value = {}
+  searchQuery.value = ''
+  await loadRuns(false)
+}
+
+function toggleSearchVoice() {
+  speech.toggle('runs-search', (chunk) => {
+    searchQuery.value = appendDictatedText(searchQuery.value, chunk)
+  })
 }
 
 async function handleDecisionSubmitted() {
@@ -219,14 +236,41 @@ onMounted(() => {
 
       <template #default="{ collapsed }">
         <div v-if="!collapsed" class="flex flex-col gap-3 h-full min-h-0">
+          <WorkspaceSwitcher ref="workspaceSwitcherRef" @changed="handleWorkspaceChanged" />
           <NewRun @started="handleStarted" />
-          <UInput
-            v-model="searchQuery"
-            size="xs"
-            icon="i-lucide-search"
-            placeholder="Filtrar execuções..."
-            class="w-full"
-          />
+          <div class="space-y-1">
+            <UInput
+              v-model="searchQuery"
+              size="xs"
+              icon="i-lucide-search"
+              placeholder="Filtrar execuções..."
+              class="w-full"
+            >
+              <template #trailing>
+                <UButton
+                  size="xs"
+                  :color="speech.isListeningTo('runs-search') ? 'error' : 'neutral'"
+                  :variant="speech.isListeningTo('runs-search') ? 'soft' : 'ghost'"
+                  :icon="!speech.isSupported.value
+                    ? 'i-lucide-mic-off'
+                    : speech.isListeningTo('runs-search')
+                      ? 'i-lucide-square'
+                      : 'i-lucide-mic'"
+                  :disabled="!speech.isSupported.value"
+                  :aria-label="speech.isListeningTo('runs-search') ? 'Parar ditado' : 'Ditar filtro'"
+                  :title="speech.isListeningTo('runs-search') ? 'Parar ditado' : `Ditar por voz (${speech.browserName.value || 'indisponível'})`"
+                  @click.stop="toggleSearchVoice"
+                />
+              </template>
+            </UInput>
+            <p
+              v-if="speech.isListeningTo('runs-search')"
+              class="text-[11px] text-error flex items-center gap-1.5 pl-0.5"
+            >
+              <span class="size-1.5 rounded-full bg-error animate-pulse shrink-0" />
+              <span class="italic truncate">{{ speech.interimText.value || 'Ouvindo...' }}</span>
+            </p>
+          </div>
 
           <div class="grid grid-cols-3 gap-1">
             <UButton

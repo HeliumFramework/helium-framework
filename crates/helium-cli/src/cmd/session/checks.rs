@@ -157,20 +157,26 @@ pub(super) fn verify(
             );
         }
         "implement-changes" => {
-            for name in ["lint_cmd", "test_cmd"] {
+            let run_dir = root.join(".helium/runs").join(&state.run_id);
+            let mut env = BTreeMap::new();
+            env.insert("HELIUM_RUN_DIR".to_string(), run_dir.display().to_string());
+            for (name, kind) in [("lint_cmd", "lint"), ("test_cmd", "test")] {
                 if let Err(violations) = snapshot.verify(root, patterns) {
                     reports.push(report("immutable_paths", false, &violations.join(", ")));
                     return Ok(reports);
                 }
+                let fallback = format!("helium check auto-verify --kind {kind}");
                 let script = state
                     .inputs_masked
                     .get(name)
-                    .filter(|c| real_check(c))
-                    .context("invalid command")?;
+                    .map(String::as_str)
+                    .filter(|c| !c.trim().is_empty() && !c.trim().eq_ignore_ascii_case("auto"))
+                    .unwrap_or(&fallback);
+                ensure!(real_check(script), "invalid command for {name}");
                 let req = CommandRequest::portable_shell(
                     script,
                     root.into(),
-                    BTreeMap::new(),
+                    env.clone(),
                     None,
                     Duration::from_secs(600),
                 );

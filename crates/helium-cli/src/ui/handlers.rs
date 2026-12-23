@@ -1,16 +1,17 @@
+use super::harnesses::resolve_runtime_agent_config;
 use super::http::{json_response, HttpResponse};
 use super::questions::find_pending_questions;
 use super::{AbortPostBody, ResumePostBody, ReviewPostBody, StageMeta, UiRuntime};
 use helium_core::{HumanDecisionKind, RunStatus};
-use helium_exec::Engine;
+use helium_exec::{AgentRuntimeConfig, Engine};
 use helium_store::RunStore;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Component, Path};
 
 pub(super) fn handle_get_run(runtime: &UiRuntime, run_id: &str) -> HttpResponse {
-    let workdir = &runtime.cfg.workdir;
-    let store = match RunStore::open(workdir, run_id) {
+    let workdir = runtime.current_workdir();
+    let store = match RunStore::open(&workdir, run_id) {
         Ok(s) => s,
         Err(err) => return json_response(404, &serde_json::json!({ "error": err.to_string() })),
     };
@@ -53,13 +54,14 @@ pub(super) fn handle_get_run(runtime: &UiRuntime, run_id: &str) -> HttpResponse 
     artifacts.sort();
 
     let pending_questions = find_pending_questions(
-        workdir,
+        &workdir,
         &store,
         &state,
         workflow_snapshot.as_ref(),
         &artifacts,
     );
-    let active = runtime.is_active(run_id) || state.status == RunStatus::Running;
+    let active = runtime.is_active(&workdir, run_id) || state.status == RunStatus::Running;
+    let last_adapter = store.load_ui_harness();
 
     let payload = serde_json::json!({
         "state": state,
@@ -69,12 +71,14 @@ pub(super) fn handle_get_run(runtime: &UiRuntime, run_id: &str) -> HttpResponse 
         "artifacts": artifacts,
         "pending_questions": pending_questions,
         "active": active,
+        "last_adapter": last_adapter,
     });
     json_response(200, &payload)
 }
 
 pub(super) fn handle_get_trace(runtime: &UiRuntime, run_id: &str, after: usize) -> HttpResponse {
-    let store = match RunStore::open(&runtime.cfg.workdir, run_id) {
+    let workdir = runtime.current_workdir();
+    let store = match RunStore::open(&workdir, run_id) {
         Ok(s) => s,
         Err(err) => return json_response(404, &serde_json::json!({ "error": err.to_string() })),
     };
@@ -86,7 +90,7 @@ pub(super) fn handle_get_trace(runtime: &UiRuntime, run_id: &str, after: usize) 
         Ok(pair) => pair,
         Err(err) => return json_response(500, &serde_json::json!({ "error": err.to_string() })),
     };
-    let active = runtime.is_active(run_id) || state.status == RunStatus::Running;
+    let active = runtime.is_active(&workdir, run_id) || state.status == RunStatus::Running;
     let payload = serde_json::json!({
         "run_id": run_id,
         "status": state.status,
@@ -161,27 +165,51 @@ pub(super) async fn handle_post_review(
         }
     };
 
-    if run_id.starts_with("session-") {
-        return match RunStore::record_human_decision(
-            &runtime.cfg.workdir,
-            &run_id,
-            decision,
-            body.comment,
-        ) {
+    let workdir = runtime.current_workdir();
+
+    if run_id.starts_with("session-") && !body.resume {
+        return match RunStore::record_human_decision(&workdir, &run_id, decision, body.comment) {
             Ok(state) => json_response(200, &state),
             Err(error) => json_response(400, &serde_json::json!({"error":error.to_string()})),
         };
     }
-    if body.resume && body.async_resume {
-        return handle_async_review_resume(runtime, run_id, decision, body.comment).await;
+
+    let persisted_adapter = RunStore::open(&workdir, &run_id)
+        .ok()
+        .and_then(|s| s.load_ui_harness());
+    let chosen_adapter = body.adapter.as_deref().or(persisted_adapter.as_deref());
+    let effective_agent_cfg = match resolve_runtime_agent_config(
+        &runtime.cfg.agent_config,
+        chosen_adapter,
+        body.model.as_deref(),
+    ) {
+        Ok(c) => c,
+        Err(err) => return json_response(400, &serde_json::json!({ "error": err })),
+    };
+
+    if let Some(adapter_name) = effective_agent_cfg.agent_adapter_override.as_deref() {
+        if let Ok(store) = RunStore::open(&workdir, &run_id) {
+            let _ = store.save_ui_harness(adapter_name);
+        }
     }
 
-    let cfg = runtime.cfg.clone();
+    if body.resume && body.async_resume {
+        return handle_async_review_resume(
+            runtime,
+            workdir,
+            run_id,
+            decision,
+            body.comment,
+            effective_agent_cfg,
+        )
+        .await;
+    }
+
     let res = tokio::task::spawn_blocking(move || {
-        let engine = Engine::with_agent_config(cfg.agent_config.clone());
-        let state = engine.record_human_decision(&cfg.workdir, &run_id, decision, body.comment)?;
+        let engine = Engine::with_agent_config(effective_agent_cfg);
+        let state = engine.record_human_decision(&workdir, &run_id, decision, body.comment)?;
         if body.resume && state.status == RunStatus::Pending {
-            engine.resume_run(&cfg.workdir, &run_id, &BTreeMap::new())
+            engine.resume_run(&workdir, &run_id, &BTreeMap::new())
         } else {
             Ok(state)
         }
@@ -197,22 +225,25 @@ pub(super) async fn handle_post_review(
 
 async fn handle_async_review_resume(
     runtime: UiRuntime,
+    workdir: std::path::PathBuf,
     run_id: String,
     decision: HumanDecisionKind,
     comment: Option<String>,
+    effective_agent_cfg: AgentRuntimeConfig,
 ) -> HttpResponse {
-    let Some(guard) = runtime.acquire_active(&run_id) else {
+    let Some(guard) = runtime.acquire_active(&workdir, &run_id) else {
         return json_response(
             409,
             &serde_json::json!({ "error": "run is already executing in the background" }),
         );
     };
 
-    let cfg = runtime.cfg.clone();
+    let record_workdir = workdir.clone();
     let run_id_for_record = run_id.clone();
+    let record_cfg = effective_agent_cfg.clone();
     let record_res = tokio::task::spawn_blocking(move || {
-        let engine = Engine::with_agent_config(cfg.agent_config.clone());
-        engine.record_human_decision(&cfg.workdir, &run_id_for_record, decision, comment)
+        let engine = Engine::with_agent_config(record_cfg);
+        engine.record_human_decision(&record_workdir, &run_id_for_record, decision, comment)
     })
     .await;
 
@@ -229,11 +260,10 @@ async fn handle_async_review_resume(
     }
 
     state.status = RunStatus::Running;
-    let bg_cfg = runtime.cfg.clone();
     tokio::task::spawn_blocking(move || {
         let _guard = guard;
-        let engine = Engine::with_agent_config(bg_cfg.agent_config.clone());
-        let _ = engine.resume_run(&bg_cfg.workdir, &run_id, &BTreeMap::new());
+        let engine = Engine::with_agent_config(effective_agent_cfg);
+        let _ = engine.resume_run(&workdir, &run_id, &BTreeMap::new());
     });
 
     json_response(200, &state)
@@ -244,19 +274,39 @@ pub(super) async fn handle_post_resume(
     run_id: String,
     body: ResumePostBody,
 ) -> HttpResponse {
-    let Some(guard) = runtime.acquire_active(&run_id) else {
+    let workdir = runtime.current_workdir();
+    let persisted_adapter = RunStore::open(&workdir, &run_id)
+        .ok()
+        .and_then(|s| s.load_ui_harness());
+    let chosen_adapter = body.adapter.as_deref().or(persisted_adapter.as_deref());
+    let effective_agent_cfg = match resolve_runtime_agent_config(
+        &runtime.cfg.agent_config,
+        chosen_adapter,
+        body.model.as_deref(),
+    ) {
+        Ok(c) => c,
+        Err(err) => return json_response(400, &serde_json::json!({ "error": err })),
+    };
+    if let Some(adapter_name) = effective_agent_cfg.agent_adapter_override.as_deref() {
+        if let Ok(store) = RunStore::open(&workdir, &run_id) {
+            let _ = store.save_ui_harness(adapter_name);
+        }
+    }
+
+    let Some(guard) = runtime.acquire_active(&workdir, &run_id) else {
         return json_response(
             409,
             &serde_json::json!({ "error": "run is already executing in the background" }),
         );
     };
 
-    let cfg = runtime.cfg.clone();
+    let prep_workdir = workdir.clone();
     let run_id_for_prep = run_id.clone();
     let guidance = body.comment;
+    let prep_cfg = effective_agent_cfg.clone();
     let prep_res = tokio::task::spawn_blocking(move || {
-        let engine = Engine::with_agent_config(cfg.agent_config.clone());
-        engine.prepare_retry_run(&cfg.workdir, &run_id_for_prep, guidance)
+        let engine = Engine::with_agent_config(prep_cfg);
+        engine.prepare_retry_run(&prep_workdir, &run_id_for_prep, guidance)
     })
     .await;
 
@@ -270,20 +320,18 @@ pub(super) async fn handle_post_resume(
 
     if body.async_resume {
         state.status = RunStatus::Running;
-        let bg_cfg = runtime.cfg.clone();
         tokio::task::spawn_blocking(move || {
             let _guard = guard;
-            let engine = Engine::with_agent_config(bg_cfg.agent_config.clone());
-            let _ = engine.resume_run(&bg_cfg.workdir, &run_id, &BTreeMap::new());
+            let engine = Engine::with_agent_config(effective_agent_cfg);
+            let _ = engine.resume_run(&workdir, &run_id, &BTreeMap::new());
         });
         return json_response(200, &state);
     }
 
-    let sync_cfg = runtime.cfg.clone();
     let res = tokio::task::spawn_blocking(move || {
         let _guard = guard;
-        let engine = Engine::with_agent_config(sync_cfg.agent_config.clone());
-        engine.resume_run(&sync_cfg.workdir, &run_id, &BTreeMap::new())
+        let engine = Engine::with_agent_config(effective_agent_cfg);
+        engine.resume_run(&workdir, &run_id, &BTreeMap::new())
     })
     .await;
 
@@ -299,7 +347,8 @@ pub(super) async fn handle_post_abort(
     run_id: String,
     body: AbortPostBody,
 ) -> HttpResponse {
-    if runtime.is_active(&run_id) {
+    let workdir = runtime.current_workdir();
+    if runtime.is_active(&workdir, &run_id) {
         return json_response(
             409,
             &serde_json::json!({ "error": "cannot abort while stage is actively running" }),
@@ -308,7 +357,7 @@ pub(super) async fn handle_post_abort(
     let cfg = runtime.cfg.clone();
     let res = tokio::task::spawn_blocking(move || {
         let engine = Engine::with_agent_config(cfg.agent_config.clone());
-        engine.abort_run(&cfg.workdir, &run_id, body.reason)
+        engine.abort_run(&workdir, &run_id, body.reason)
     })
     .await;
 

@@ -1,5 +1,7 @@
-export type SpeechBrowserName = 'Chrome' | 'Edge'
+export type SpeechBrowserName = 'Chrome' | 'Edge' | 'Navegador'
 export type SpeechLang = 'pt-BR' | 'en-US'
+
+let activeStopGlobal: (() => void) | null = null
 
 interface SpeechRecognitionAlternativeLike {
   transcript: string
@@ -69,11 +71,6 @@ export function detectSupportedSpeechBrowser(): SpeechBrowserName | null {
   const ua = nav.userAgent || ''
   const brands = nav.userAgentData?.brands?.map((b) => b.brand.toLowerCase()) || []
 
-  // Exclude non-Chrome/Edge Chromium derivatives explicitly
-  if (nav.brave || /\b(OPR|Opera|Vivaldi|YaBrowser|SamsungBrowser|DuckDuckGo|Arc)\b/i.test(ua)) {
-    return null
-  }
-
   if (/\bEdg(?:A|iOS)?\//.test(ua) || brands.some((b) => b.includes('microsoft edge'))) {
     return 'Edge'
   }
@@ -83,6 +80,10 @@ export function detectSupportedSpeechBrowser(): SpeechBrowserName | null {
     (brands.length === 0 || brands.some((b) => b.includes('google chrome')))
   ) {
     return 'Chrome'
+  }
+
+  if (getSpeechRecognitionCtor()) {
+    return 'Navegador'
   }
 
   return null
@@ -112,6 +113,7 @@ export function useSpeechToText() {
 
   let recognition: SpeechRecognitionLike | null = null
   let finalCallback: ((chunk: string) => void) | null = null
+  let myStopHandle: (() => void) | null = null
 
   function initClientDetection() {
     if (!import.meta.client) return
@@ -171,6 +173,10 @@ export function useSpeechToText() {
       recognition.onend = null
       recognition = null
     }
+    if (myStopHandle && activeStopGlobal === myStopHandle) {
+      activeStopGlobal = null
+    }
+    myStopHandle = null
     isListening.value = false
     activeTarget.value = null
     interimText.value = ''
@@ -235,6 +241,11 @@ export function useSpeechToText() {
       return
     }
 
+    if (activeStopGlobal) {
+      const stopPrev = activeStopGlobal
+      activeStopGlobal = null
+      stopPrev()
+    }
     if (isListening.value) {
       stop(true)
     }
@@ -248,6 +259,8 @@ export function useSpeechToText() {
     recognition = instance
     activeTarget.value = targetId
     finalCallback = onFinalChunk
+    myStopHandle = () => stop(true)
+    activeStopGlobal = myStopHandle
     interimText.value = ''
 
     instance.onstart = () => {

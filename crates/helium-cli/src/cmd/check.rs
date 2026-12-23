@@ -45,6 +45,17 @@ pub enum CheckAction {
         #[arg(long, default_value = ".")]
         workdir: PathBuf,
     },
+    /// Automatically resolve and run lint or test verification (override -> agent-discovered JSON -> repo scan)
+    AutoVerify {
+        /// Verification kind ('lint' or 'test')
+        #[arg(long)]
+        kind: String,
+        /// Optional explicit command override (ignored when empty or 'auto')
+        #[arg(long = "override")]
+        override_cmd: Option<String>,
+        #[arg(long, default_value = ".")]
+        workdir: PathBuf,
+    },
 }
 
 pub fn run_check_action(action: CheckAction) -> Result<()> {
@@ -240,8 +251,150 @@ pub fn run_check_action(action: CheckAction) -> Result<()> {
             fs::write(&target, body)?;
             eprintln!("Wrote repo snapshot to {}", target.display());
         }
+        CheckAction::AutoVerify {
+            kind,
+            override_cmd,
+            workdir,
+        } => {
+            run_auto_verify(&workdir, &kind, override_cmd.as_deref())?;
+        }
     }
     Ok(())
+}
+
+fn run_auto_verify(workdir: &Path, kind: &str, override_cmd: Option<&str>) -> Result<()> {
+    let normalized = kind.trim().to_ascii_lowercase();
+    if normalized != "lint" && normalized != "test" {
+        anyhow::bail!("unsupported auto-verify kind '{kind}'; expected 'lint' or 'test'");
+    }
+
+    let resolved = resolve_auto_verify_command(workdir, &normalized, override_cmd)?;
+    let Some((command, source)) = resolved else {
+        let report = serde_json::json!({
+            "status": "pass",
+            "source": "none",
+            "summary": format!("Nenhum comando de {normalized} detectado no repositório ou nos artefatos; verificação ignorada."),
+            "findings": []
+        });
+        println!("{}", serde_json::to_string(&report)?);
+        return Ok(());
+    };
+
+    use helium_tools::sandbox::{CommandRequest, LocalProcessSandbox, SandboxProvider};
+    use std::collections::BTreeMap;
+    use std::time::Duration;
+
+    eprintln!("[helium auto-verify:{normalized}] ({source}) running: {command}");
+    let req = CommandRequest::portable_shell(
+        &command,
+        workdir.to_path_buf(),
+        BTreeMap::new(),
+        None,
+        Duration::from_secs(600),
+    );
+    let out = LocalProcessSandbox.execute(&req)?;
+    if !out.stdout.trim().is_empty() {
+        eprintln!("{}", out.stdout.trim_end());
+    }
+    if !out.stderr.trim().is_empty() {
+        eprintln!("{}", out.stderr.trim_end());
+    }
+
+    let passed = out.exit_code == 0;
+    let mut findings = Vec::new();
+    if !passed {
+        let combined = format!("{}\n{}", out.stdout, out.stderr);
+        let excerpt: String = combined.trim().chars().take(1200).collect();
+        findings.push(if excerpt.is_empty() {
+            format!("Comando '{command}' falhou com código {}", out.exit_code)
+        } else {
+            format!(
+                "Comando '{command}' falhou (exit {}): {excerpt}",
+                out.exit_code
+            )
+        });
+    }
+    let report = serde_json::json!({
+        "status": if passed { "pass" } else { "fail" },
+        "source": source,
+        "resolved_command": command,
+        "exit_code": out.exit_code,
+        "summary": if passed {
+            format!("Verificação '{normalized}' aprovada ({command}, via {source})")
+        } else {
+            format!("Verificação '{normalized}' falhou (exit {}, comando: {command})", out.exit_code)
+        },
+        "findings": findings
+    });
+    println!("{}", serde_json::to_string(&report)?);
+    if !passed {
+        std::process::exit(out.exit_code.max(1));
+    }
+    Ok(())
+}
+
+fn resolve_auto_verify_command(
+    workdir: &Path,
+    kind: &str,
+    override_cmd: Option<&str>,
+) -> Result<Option<(String, &'static str)>> {
+    if let Some(raw) = override_cmd.map(str::trim).filter(|s| !s.is_empty()) {
+        if !raw.eq_ignore_ascii_case("auto") {
+            anyhow::ensure!(
+                crate::cmd::session::real_check(raw),
+                "invalid no-op verification command '{raw}'"
+            );
+            return Ok(Some((raw.to_string(), "explicit_override")));
+        }
+    }
+
+    // 2. Agent-discovered commands written during Discovery or Tech Spec (reviewed at human gate)
+    for rel in [
+        "artifacts/tech-spec/verification-commands.json",
+        "artifacts/discovery/verification-commands.json",
+    ] {
+        let candidate = resolve_check_read_path(workdir, rel);
+        if let Some(cmd) = read_verification_json_command(&candidate, kind) {
+            return Ok(Some((cmd, "agent_discovered")));
+        }
+    }
+
+    // 3. Fresh deterministic repository scan (works even if repo was scaffolded during implementation)
+    let inventory = crate::context::scan_workspace(workdir)?;
+    let detected = match kind {
+        "lint" => inventory.commands.lint.first().cloned(),
+        "test" => inventory
+            .commands
+            .test
+            .first()
+            .cloned()
+            .or_else(|| inventory.commands.build.first().cloned()),
+        _ => None,
+    };
+    Ok(detected
+        .filter(|c| crate::cmd::session::real_check(c))
+        .map(|c| (c, "repo_scan")))
+}
+
+fn read_verification_json_command(path: &Path, kind: &str) -> Option<String> {
+    let raw = fs::read_to_string(path).ok()?;
+    let val: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    let keys: &[&str] = if kind == "lint" {
+        &["lint_cmd", "lint"]
+    } else {
+        &["test_cmd", "test"]
+    };
+    for key in keys {
+        if let Some(cmd) = val.get(*key).and_then(|v| v.as_str()).map(str::trim) {
+            if !cmd.is_empty()
+                && !cmd.eq_ignore_ascii_case("auto")
+                && crate::cmd::session::real_check(cmd)
+            {
+                return Some(cmd.to_string());
+            }
+        }
+    }
+    None
 }
 
 fn resolve_check_read_path(workdir: &Path, raw: &str) -> PathBuf {

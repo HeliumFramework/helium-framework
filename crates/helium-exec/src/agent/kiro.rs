@@ -59,6 +59,7 @@ impl AgentAdapter for KiroCliAdapter {
             stdout: extracted_stdout,
             stderr: out.stderr,
             duration_ms: out.duration_ms,
+            session_id: None,
         })
     }
 }

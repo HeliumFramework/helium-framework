@@ -263,12 +263,12 @@ fn main() {
 
     // 1. Claude Code (`-p --output-format stream-json ...`)
     if args.iter().any(|a| a == "-p") && args.iter().any(|a| a == "stream-json") {
-        assert!(args.iter().any(|a| a == "--no-session-persistence"));
+        assert!(!args.iter().any(|a| a == "--no-session-persistence"), "step should persist session for intra-stage resume");
         assert!(args.iter().any(|a| a == "--json-schema"));
         assert!(args.iter().any(|a| a == "plan"), "expected read-only plan mode for claude_architect");
-        println!("{}", r##"{"type":"system","subtype":"init","model":"claude-sonnet-4-6"}"##);
+        println!("{}", r##"{"type":"system","subtype":"init","session_id":"cls-e2e-1","model":"claude-sonnet-4-6"}"##);
         println!("{}", r##"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"README.md"}}]}}"##);
-        println!("{}", r##"{"type":"result","is_error":false,"num_turns":2,"usage":{"input_tokens":500,"output_tokens":150},"structured_output":{"status":"pass","summary":"Spec drafted by mock Claude Code","findings":[],"outputs":[{"name":"tech_spec","content":"# Tech Spec\nRate limit = 100 req/min\n"}]}}"##);
+        println!("{}", r##"{"type":"result","session_id":"cls-e2e-1","is_error":false,"num_turns":2,"usage":{"input_tokens":500,"output_tokens":150},"structured_output":{"status":"pass","summary":"Spec drafted by mock Claude Code","findings":[],"outputs":[{"name":"tech_spec","content":"# Tech Spec\nRate limit = 100 req/min\n"}]}}"##);
         return;
     }
 
@@ -282,10 +282,11 @@ fn main() {
     // 3. OpenCode (`run --format json ...`)
     if args.first().map(String::as_str) == Some("run") && args.iter().any(|a| a == "--format") {
         assert!(args.iter().any(|a| a == "build"), "expected build mode for opencode_implementer");
-        println!("{}", r##"{"type":"step_start"}"##);
-        println!("{}", r##"{"type":"tool_use","part":{"tool":"write","state":{"status":"completed","title":"notes.md"}}}"##);
-        println!("{}", r##"{"type":"text","part":{"text":"{\"status\":\"pass\",\"summary\":\"Implemented by mock OpenCode\",\"findings\":[],\"outputs\":[{\"name\":\"impl_notes\",\"content\":\"# Notes\\nImplemented rate limiter\\n\"}]}"}}"##);
-        println!("{}", r##"{"type":"step_finish","part":{"tokens":{"input":700,"output":220}}}"##);
+        assert!(args.iter().any(|a| a == "--auto"), "expected --auto in writable build mode");
+        println!("{}", r##"{"type":"step_start","sessionID":"ses_e2e_1"}"##);
+        println!("{}", r##"{"type":"tool_use","sessionID":"ses_e2e_1","part":{"tool":"write","state":{"status":"completed","title":"notes.md"}}}"##);
+        println!("{}", r##"{"type":"text","sessionID":"ses_e2e_1","part":{"text":"{\"status\":\"pass\",\"summary\":\"Implemented by mock OpenCode\",\"findings\":[],\"outputs\":[{\"name\":\"impl_notes\",\"content\":\"# Notes\\nImplemented rate limiter\\n\"}]}"}}"##);
+        println!("{}", r##"{"type":"step_finish","sessionID":"ses_e2e_1","part":{"tokens":{"input":700,"output":220}}}"##);
         return;
     }
 

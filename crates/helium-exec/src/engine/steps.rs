@@ -198,6 +198,17 @@ impl Engine {
             Some("running".to_string()),
         ));
 
+        let session_key = format!("{}::{}::{}", stage_ctx.stage.id, step.id, profile.adapter);
+        let resume_session_id = store.load_adapter_session(&session_key);
+        if let Some(ref sid) = resume_session_id {
+            trace_sink.emit(trace_ctx.entry(
+                TraceKind::Status,
+                format!("Resuming stage session ({})", profile.adapter),
+                Some(format!("session_id: {sid}")),
+                Some("running".to_string()),
+            ));
+        }
+
         let ctx = AgentInvocationContext {
             adapter: profile.adapter.clone(),
             command: profile.command.clone(),
@@ -206,9 +217,13 @@ impl Engine {
             env,
             timeout,
             trace_sink: Some(trace_sink),
+            resume_session_id,
         };
 
         let result = self.agent_adapter.invoke(&request, &ctx)?;
+        if let Some(ref new_sid) = result.session_id {
+            let _ = store.save_adapter_session(&session_key, new_sid);
+        }
 
         // Enforce deterministic usage budgets (max_turns, max_tokens)
         if let Some(reason) = check_budget_exceeded(&request.budget, result.response.usage.as_ref())

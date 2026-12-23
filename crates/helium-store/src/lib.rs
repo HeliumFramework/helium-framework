@@ -202,6 +202,67 @@ impl RunStore {
         self.run_dir.join("runtime").join(stage_id)
     }
 
+    pub fn load_adapter_session(&self, key: &str) -> Option<String> {
+        let path = self.run_dir.join("runtime").join("adapter-sessions.json");
+        let raw = fs::read_to_string(path).ok()?;
+        let map: std::collections::BTreeMap<String, String> = serde_json::from_str(&raw).ok()?;
+        map.get(key).cloned().filter(|s| !s.trim().is_empty())
+    }
+
+    pub fn save_adapter_session(&self, key: &str, session_id: &str) -> Result<(), StoreError> {
+        let trimmed = session_id.trim();
+        if trimmed.is_empty() {
+            return Ok(());
+        }
+        let dir = self.run_dir.join("runtime");
+        fs::create_dir_all(&dir).map_err(|source| StoreError::Io {
+            path: dir.display().to_string(),
+            source,
+        })?;
+        let path = dir.join("adapter-sessions.json");
+        let mut map: std::collections::BTreeMap<String, String> = fs::read_to_string(&path)
+            .ok()
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or_default();
+        map.insert(key.to_string(), trimmed.to_string());
+        let body = serde_json::to_string_pretty(&map)?;
+        fs::write(&path, body).map_err(|source| StoreError::Io {
+            path: path.display().to_string(),
+            source,
+        })?;
+        Ok(())
+    }
+
+    pub fn load_ui_harness(&self) -> Option<String> {
+        let path = self.run_dir.join("runtime").join("ui-harness.json");
+        let raw = fs::read_to_string(path).ok()?;
+        let val: serde_json::Value = serde_json::from_str(&raw).ok()?;
+        val.get("adapter")
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string)
+    }
+
+    pub fn save_ui_harness(&self, adapter: &str) -> Result<(), StoreError> {
+        let trimmed = adapter.trim();
+        if trimmed.is_empty() {
+            return Ok(());
+        }
+        let dir = self.run_dir.join("runtime");
+        fs::create_dir_all(&dir).map_err(|source| StoreError::Io {
+            path: dir.display().to_string(),
+            source,
+        })?;
+        let path = dir.join("ui-harness.json");
+        let body = serde_json::to_string_pretty(&serde_json::json!({ "adapter": trimmed }))?;
+        fs::write(&path, body).map_err(|source| StoreError::Io {
+            path: path.display().to_string(),
+            source,
+        })?;
+        Ok(())
+    }
+
     pub fn write_loop_feedback(
         &self,
         stage_id: &str,

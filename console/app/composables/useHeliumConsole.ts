@@ -1,11 +1,14 @@
 import type {
+  BrowseWorkspaceResponse,
+  HarnessesResponse,
   RunDetailResponse,
   RunStatus,
   RunSummary,
   RunTraceResponse,
   SensorExecutionRecord,
   StageTelemetry,
-  TelemetrySummary
+  TelemetrySummary,
+  WorkspaceResponse
 } from '~/types/helium'
 
 export function humanStatusLabel(status: RunStatus | string): string {
@@ -185,6 +188,37 @@ export function computePrimaryStageArtifacts(data: RunDetailResponse | null): st
 }
 
 export function useHeliumApi() {
+  async function fetchWorkspace(): Promise<WorkspaceResponse> {
+    const res = await fetch('/api/workspace', { cache: 'no-store' })
+    if (!res.ok) throw new Error(`Falha ao carregar workspace (${res.status})`)
+    return await res.json()
+  }
+
+  async function switchWorkspace(path: string): Promise<WorkspaceResponse> {
+    const res = await fetch('/api/workspace', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path })
+    })
+    const data = await res.json()
+    if (!res.ok) throw new Error(data.error || `Falha ao abrir pasta (${res.status})`)
+    return data
+  }
+
+  async function browseWorkspace(path?: string): Promise<BrowseWorkspaceResponse> {
+    const query = path ? `?path=${encodeURIComponent(path)}` : ''
+    const res = await fetch(`/api/workspace/browse${query}`, { cache: 'no-store' })
+    const data = await res.json()
+    if (!res.ok) throw new Error(data.error || `Falha ao listar pastas (${res.status})`)
+    return data
+  }
+
+  async function fetchHarnesses(): Promise<HarnessesResponse> {
+    const res = await fetch('/api/harnesses', { cache: 'no-store' })
+    if (!res.ok) throw new Error(`Falha ao detectar harnesses (${res.status})`)
+    return await res.json()
+  }
+
   async function fetchRuns(): Promise<RunSummary[]> {
     const res = await fetch('/api/runs', { cache: 'no-store' })
     if (!res.ok) throw new Error(`Falha ao carregar execuções (${res.status})`)
@@ -218,6 +252,7 @@ export function useHeliumApi() {
       comment: string | null
       resume: boolean
       async_resume?: boolean
+      adapter?: string | null
     }
   ) {
     const res = await fetch(`/api/runs/${encodeURIComponent(runId)}/review`, {
@@ -234,7 +269,7 @@ export function useHeliumApi() {
 
   async function resumeFailedRun(
     runId: string,
-    payload: { comment: string | null; async_resume?: boolean }
+    payload: { comment: string | null; async_resume?: boolean; adapter?: string | null }
   ) {
     const res = await fetch(`/api/runs/${encodeURIComponent(runId)}/resume`, {
       method: 'POST',
@@ -262,6 +297,10 @@ export function useHeliumApi() {
   }
 
   return {
+    fetchWorkspace,
+    switchWorkspace,
+    browseWorkspace,
+    fetchHarnesses,
     fetchRuns,
     fetchRunDetail,
     fetchArtifactText,
