@@ -54,7 +54,7 @@ enum Commands {
         /// Optional path to external agent profiles YAML/JSON (defaults to <workdir>/.helium/profiles.yaml if present)
         #[arg(long)]
         profiles: Option<PathBuf>,
-        /// Optional adapter override ('cli' or 'codex-cli')
+        /// Optional adapter override ('cli', 'codex-cli', 'claude-code', 'opencode', 'kiro-cli', 'deepseek-harness')
         #[arg(long = "agent-adapter")]
         agent_adapter: Option<String>,
         /// Optional command override for CLI/Codex agent adapter (overrides profile command and HELIUM_AGENT_CMD)
@@ -74,7 +74,7 @@ enum Commands {
         /// Optional path to external agent profiles YAML/JSON
         #[arg(long)]
         profiles: Option<PathBuf>,
-        /// Optional adapter override ('cli' or 'codex-cli')
+        /// Optional adapter override ('cli', 'codex-cli', 'claude-code', 'opencode', 'kiro-cli', 'deepseek-harness')
         #[arg(long = "agent-adapter")]
         agent_adapter: Option<String>,
         /// Optional command override for CLI/Codex agent adapter
@@ -132,7 +132,7 @@ enum Commands {
         /// Optional path to external agent profiles YAML/JSON (used when resuming from UI)
         #[arg(long)]
         profiles: Option<PathBuf>,
-        /// Optional adapter override ('cli' or 'codex-cli')
+        /// Optional adapter override ('cli', 'codex-cli', 'claude-code', 'opencode', 'kiro-cli', 'deepseek-harness')
         #[arg(long = "agent-adapter")]
         agent_adapter: Option<String>,
         /// Optional command override for CLI/Codex agent adapter
@@ -189,7 +189,7 @@ enum ReviewAction {
         /// Optional path to external agent profiles YAML/JSON (used with --resume)
         #[arg(long)]
         profiles: Option<PathBuf>,
-        /// Optional adapter override ('cli' or 'codex-cli')
+        /// Optional adapter override ('cli', 'codex-cli', 'claude-code', 'opencode', 'kiro-cli', 'deepseek-harness')
         #[arg(long = "agent-adapter")]
         agent_adapter: Option<String>,
         /// Optional command override for CLI/Codex agent adapter (used with --resume)
@@ -209,7 +209,7 @@ enum ReviewAction {
         /// Optional path to external agent profiles YAML/JSON (used with --resume)
         #[arg(long)]
         profiles: Option<PathBuf>,
-        /// Optional adapter override ('cli' or 'codex-cli')
+        /// Optional adapter override ('cli', 'codex-cli', 'claude-code', 'opencode', 'kiro-cli', 'deepseek-harness')
         #[arg(long = "agent-adapter")]
         agent_adapter: Option<String>,
         /// Optional command override for CLI/Codex agent adapter (used with --resume)

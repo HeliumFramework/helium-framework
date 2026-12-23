@@ -1,0 +1,106 @@
+apiVersion: helium.dev/v1alpha1
+kind: Workflow
+metadata:
+  name: cross-model-sdlc-demo
+  description: >
+    Workflow declarativo demonstrando verificação cross-model (ADR-012):
+    arquitetura no Claude Code, implementação no OpenCode/Codex e revisão independente
+    em modo read-only no Kiro CLI e DeepSeek Harness.
+
+inputs:
+  feature_brief:
+    type: string
+    default: "Adicionar validação de limite de taxa na API"
+    description: Descrição curta da demanda a ser especificada, implementada e revisada
+
+defaults:
+  context_policy:
+    reset_between_stages: true
+
+profiles:
+  claude_architect:
+    adapter: claude-code
+    command: claude
+    model: claude-sonnet-4-6
+    sandbox_mode: read-only
+    timeout: 10m
+  deepseek_critic:
+    adapter: deepseek-harness
+    command: dsh
+    sandbox_mode: read-only
+    timeout: 8m
+  opencode_implementer:
+    adapter: opencode
+    command: opencode
+    model: anthropic/claude-sonnet-4-6
+    sandbox_mode: workspace-write
+    timeout: 15m
+  kiro_reviewer:
+    adapter: kiro-cli
+    command: kiro-cli
+    sandbox_mode: read-only
+    timeout: 8m
+
+stages:
+  - id: tech-spec
+    name: Especificação Técnica (Claude Code) + Crítica Independente (DeepSeek)
+    steps:
+      - id: draft-spec
+        kind: agent
+        profile: claude_architect
+        prompt: >
+          Produza uma especificação técnica objetiva em pt-BR para: {{ inputs.feature_brief }}.
+        outputs:
+          - name: tech_spec
+            path: artifacts/tech-spec/tech-spec.md
+    sensors:
+      - id: spec-critic-deepseek
+        kind: agent
+        profile: deepseek_critic
+        prompt: >
+          Audite a especificação produzida quanto a ambiguidades e critérios verificáveis.
+        inputs:
+          - artifacts/tech-spec/tech-spec.md
+        outputs:
+          - name: spec_audit
+            path: artifacts/tech-spec/spec-audit.json
+    human_gate:
+      enabled: true
+      summary: "Revisar a spec gerada no Claude Code e a auditoria independente do DeepSeek antes de implementar."
+      review_artifacts:
+        - artifacts/tech-spec/tech-spec.md
+        - artifacts/tech-spec/spec-audit.json
+      on_reject: rerun_stage
+
+  - id: implementation
+    name: Implementação (OpenCode) + Revisão Independente (Kiro CLI)
+    guides:
+      - path: artifacts/tech-spec/tech-spec.md
+    steps:
+      - id: implement-feature
+        kind: agent
+        profile: opencode_implementer
+        prompt: >
+          Implemente a especificação aprovada em `artifacts/tech-spec/tech-spec.md` e registre as notas.
+        outputs:
+          - name: impl_notes
+            path: artifacts/implementation/notes.md
+    sensors:
+      - id: independent-review-kiro
+        kind: agent
+        profile: kiro_reviewer
+        prompt: >
+          Revise independentemente (read-only) a implementação frente à especificação aprovada.
+        inputs:
+          - artifacts/tech-spec/tech-spec.md
+          - artifacts/implementation/notes.md
+        outputs:
+          - name: review_findings
+            path: artifacts/implementation/review-findings.md
+    human_gate:
+      enabled: true
+      summary: "Aprovar a implementação (OpenCode) validada pelo avaliador isolado (Kiro CLI)."
+      review_artifacts:
+        - artifacts/implementation/notes.md
+        - artifacts/implementation/review-findings.md
+      on_reject: rerun_stage

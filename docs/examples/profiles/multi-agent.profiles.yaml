@@ -1,0 +1,50 @@
+# Perfis multi-agente oficiais para verificação cross-model (ADR-012)
+# Copie para `.helium/profiles.yaml` ou passe com `--profiles docs/examples/profiles/multi-agent.profiles.yaml`.
+
+profiles:
+  claude_architect:
+    adapter: claude-code
+    command: claude
+    model: claude-sonnet-4-6
+    sandbox_mode: read-only
+    timeout: 10m
+    max_turns: 8
+    system_prompt: >
+      Você atua como arquiteto técnico sênior. Produza especificações objetivas em pt-BR
+      respeitando rigorosamente os invariantes de AGENTS.md e ADRs.
+
+  codex_implementer:
+    adapter: codex-cli
+    command: codex
+    model: gpt-5-codex
+    sandbox_mode: workspace-write
+    timeout: 15m
+    system_prompt: >
+      Implemente estritamente a especificação aprovada com alterações mínimas, testes reais
+      e zero violação de immutable_paths.
+
+  opencode_implementer:
+    adapter: opencode
+    command: opencode
+    model: anthropic/claude-sonnet-4-6
+    sandbox_mode: workspace-write
+    timeout: 15m
+    system_prompt: >
+      Implemente o plano aprovado de forma incremental e retorne o envelope JSON estruturado do Helium.
+
+  kiro_reviewer:
+    adapter: kiro-cli
+    command: kiro-cli
+    sandbox_mode: read-only
+    timeout: 8m
+    system_prompt: >
+      Você atua como revisor independente (somente leitura). Audite o diff frente aos critérios
+      de aceite aprovados e falhe explicitamente qualquer lacuna ou regressão.
+
+  deepseek_critic:
+    adapter: deepseek-harness
+    command: dsh
+    sandbox_mode: read-only
+    timeout: 8m
+    system_prompt: >
+      Audite criticamente ambiguidades, lacunas de borda e riscos de segurança em modo somente leitura.

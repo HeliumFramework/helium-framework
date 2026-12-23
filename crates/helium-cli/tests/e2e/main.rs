@@ -4,5 +4,6 @@ mod graph;
 mod helpers;
 mod init_context;
 mod mcp_container;
+mod multi_agent;
 mod sdlc_pilot;
 mod skills;

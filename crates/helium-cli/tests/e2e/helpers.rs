@@ -226,3 +226,87 @@ fn main() {
         exe_path
     })
 }
+
+/// Compiles a zero-dependency cross-platform Rust mock binary simulating
+/// `claude-code`, `opencode`, `kiro-cli`, and `deepseek-harness` native protocols.
+pub fn mock_multi_adapter_bin() -> &'static PathBuf {
+    static BIN: OnceLock<PathBuf> = OnceLock::new();
+    BIN.get_or_init(|| {
+        let out_dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("helium-e2e-mock-multi");
+        fs::create_dir_all(&out_dir).expect("create mock multi dir");
+        let src_path = out_dir.join("mock_multi.rs");
+        let exe_name = if cfg!(windows) {
+            "helium_mock_multi.exe"
+        } else {
+            "helium_mock_multi"
+        };
+        let exe_path = out_dir.join(exe_name);
+
+        let src = r###"
+use std::env;
+use std::io::{self, Read};
+
+fn main() {
+    let args: Vec<String> = env::args().skip(1).collect();
+    let mut prompt = String::new();
+    io::stdin().read_to_string(&mut prompt).expect("read stdin prompt");
+    if prompt.trim().is_empty() {
+        eprintln!("expected non-empty stdin prompt");
+        std::process::exit(2);
+    }
+
+    // 1. Claude Code (`-p --output-format stream-json ...`)
+    if args.iter().any(|a| a == "-p") && args.iter().any(|a| a == "stream-json") {
+        assert!(args.iter().any(|a| a == "--no-session-persistence"));
+        assert!(args.iter().any(|a| a == "--json-schema"));
+        assert!(args.iter().any(|a| a == "plan"), "expected read-only plan mode for claude_architect");
+        println!("{}", r##"{"type":"system","subtype":"init","model":"claude-sonnet-4-6"}"##);
+        println!("{}", r##"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"README.md"}}]}}"##);
+        println!("{}", r##"{"type":"result","is_error":false,"num_turns":2,"usage":{"input_tokens":500,"output_tokens":150},"structured_output":{"status":"pass","summary":"Spec drafted by mock Claude Code","findings":[],"outputs":[{"name":"tech_spec","content":"# Tech Spec\nRate limit = 100 req/min\n"}]}}"##);
+        return;
+    }
+
+    // 2. DeepSeek Harness (`--profile headless`)
+    if args.len() >= 2 && args[0] == "--profile" && args[1] == "headless" {
+        eprintln!("dsh: auditing spec in headless mode");
+        println!("Audit complete:\n```json\n{}\n```", r##"{"status":"pass","summary":"DeepSeek critic approved spec","findings":[],"outputs":[{"name":"spec_audit","content":"{\"verdict\":\"APPROVE\",\"issues\":[]}"}]}"##);
+        return;
+    }
+
+    // 3. OpenCode (`run --format json ...`)
+    if args.first().map(String::as_str) == Some("run") && args.iter().any(|a| a == "--format") {
+        assert!(args.iter().any(|a| a == "build"), "expected build mode for opencode_implementer");
+        println!("{}", r##"{"type":"step_start"}"##);
+        println!("{}", r##"{"type":"tool_use","part":{"tool":"write","state":{"status":"completed","title":"notes.md"}}}"##);
+        println!("{}", r##"{"type":"text","part":{"text":"{\"status\":\"pass\",\"summary\":\"Implemented by mock OpenCode\",\"findings\":[],\"outputs\":[{\"name\":\"impl_notes\",\"content\":\"# Notes\\nImplemented rate limiter\\n\"}]}"}}"##);
+        println!("{}", r##"{"type":"step_finish","part":{"tokens":{"input":700,"output":220}}}"##);
+        return;
+    }
+
+    // 4. Kiro CLI (`chat --no-interactive --output-format stream-json --v3 ...`)
+    if args.first().map(String::as_str) == Some("chat") && args.iter().any(|a| a == "--no-interactive") {
+        assert!(args.iter().any(|a| a == "--trust-tools=read,grep,glob"), "expected read-only tools for kiro_reviewer");
+        println!("{}", r##"{"type":"runStarted"}"##);
+        println!("{}", r##"{"type":"toolCall","tool":"read"}"##);
+        println!("{}", r##"{"type":"runFinished","status":"completed","finalText":"{\"status\":\"pass\",\"summary\":\"Kiro read-only review passed\",\"findings\":[],\"outputs\":[{\"name\":\"review_findings\",\"content\":\"# Review\\nAPPROVE\\n\"}]}","usage":{"inputTokens":300,"outputTokens":80}}"##);
+        return;
+    }
+
+    eprintln!("unrecognized mock adapter args: {args:?}");
+    std::process::exit(3);
+}
+"###;
+        fs::write(&src_path, src).expect("write mock_multi.rs");
+        let status = Command::new("rustc")
+            .args([
+                "--edition=2021",
+                src_path.to_str().unwrap(),
+                "-o",
+                exe_path.to_str().unwrap(),
+            ])
+            .status()
+            .expect("invoke rustc for mock_multi");
+        assert!(status.success(), "rustc failed compiling mock_multi");
+        exe_path
+    })
+}

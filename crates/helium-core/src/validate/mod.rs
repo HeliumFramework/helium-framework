@@ -229,13 +229,23 @@ pub fn validate_workflow(wf: &Workflow) -> Result<(), Vec<ValidationError>> {
     }
 }
 
+pub const SUPPORTED_AGENT_ADAPTERS: &[&str] = &[
+    "cli",
+    "codex-cli",
+    "claude-code",
+    "opencode",
+    "kiro-cli",
+    "deepseek-harness",
+];
+
 fn validate_profile(profile: &AgentProfileSpec, path: &str, errors: &mut Vec<ValidationError>) {
-    if !matches!(profile.adapter.as_str(), "cli" | "codex-cli") {
+    if !SUPPORTED_AGENT_ADAPTERS.contains(&profile.adapter.as_str()) {
         errors.push(ValidationError::new(
             format!("{path}.adapter"),
             format!(
-                "unsupported agent adapter '{}', v1 supports 'cli' or 'codex-cli'",
-                profile.adapter
+                "unsupported agent adapter '{}', v1 supports {}",
+                profile.adapter,
+                SUPPORTED_AGENT_ADAPTERS.join(", ")
             ),
         ));
     }

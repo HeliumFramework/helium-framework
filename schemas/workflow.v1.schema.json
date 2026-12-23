@@ -158,7 +158,7 @@
       "properties": {
         "adapter": {
           "type": "string",
-          "enum": ["cli", "codex-cli"],
+          "enum": ["cli", "codex-cli", "claude-code", "opencode", "kiro-cli", "deepseek-harness"],
           "default": "cli"
         },
         "command": { "type": "string", "minLength": 1 },
