@@ -17,7 +17,7 @@ pub enum IntegrityError {
     },
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct ImmutableSnapshot {
     hashes: BTreeMap<String, String>,
 }

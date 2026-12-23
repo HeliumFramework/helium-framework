@@ -611,6 +611,7 @@ dependencies = [
  "helium-graph",
  "helium-mcp",
  "helium-store",
+ "helium-tools",
  "hex",
  "rust-embed",
  "serde",
@@ -638,12 +639,11 @@ name = "helium-exec"
 version = "0.1.0"
 dependencies = [
  "chrono",
- "deno_task_shell",
- "glob",
  "helium-core",
  "helium-graph",
  "helium-mcp",
  "helium-store",
+ "helium-tools",
  "hex",
  "serde",
  "serde_json",
@@ -700,6 +700,21 @@ dependencies = [
  "serde_yaml",
  "tempfile",
  "thiserror",
+]
+
+[[package]]
+name = "helium-tools"
+version = "0.1.0"
+dependencies = [
+ "deno_task_shell",
+ "glob",
+ "helium-core",
+ "hex",
+ "serde",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror",
+ "tokio",
 ]
 
 [[package]]

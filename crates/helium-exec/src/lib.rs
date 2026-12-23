@@ -1,8 +1,7 @@
 pub mod agent;
 pub mod agent_trace;
 pub mod engine;
-pub mod integrity;
-pub mod sandbox;
+pub use helium_tools::{integrity, sandbox};
 
 pub use agent::*;
 pub use agent_trace::*;

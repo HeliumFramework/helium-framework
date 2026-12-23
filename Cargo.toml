@@ -5,6 +5,7 @@ members = [
     "crates/helium-store",
     "crates/helium-graph",
     "crates/helium-mcp",
+    "crates/helium-tools",
     "crates/helium-exec",
     "crates/helium-cli",
 ]

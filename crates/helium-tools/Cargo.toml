@@ -1,0 +1,18 @@
+[package]
+name = "helium-tools"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+deno_task_shell.workspace = true
+glob.workspace = true
+helium-core = { path = "../helium-core" }
+hex.workspace = true
+serde.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
